@@ -420,6 +420,45 @@ resources:
 Note: as your route is not exposed, you may want to return a HTTP 404 if it's called. Prefer using
 the `NotExposedAction` controller instead.
 
+## Documenting Operations That Share a Route
+
+Several operations can point to the same Symfony route with the `routeName` option, for example to
+serve them with a single controller. By default, OpenAPI documents all of them under the path of
+that route.
+
+Since API Platform 5.1, set the `openapi_use_uri_template` extra property to document an operation
+under its own `uriTemplate` instead. Both operations below keep the `/shared/{kind}` route, and
+appear under `/shared/a` and `/shared/b` in the OpenAPI document:
+
+```php
+<?php
+// api/src/ApiResource/Shared.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+
+#[ApiResource(operations: [
+    new Get(
+        uriTemplate: '/shared/a',
+        routeName: 'shared_route',
+        extraProperties: ['openapi_use_uri_template' => true],
+    ),
+    new Get(
+        uriTemplate: '/shared/b',
+        routeName: 'shared_route',
+        extraProperties: ['openapi_use_uri_template' => true],
+    ),
+])]
+class Shared
+{
+    // ...
+}
+```
+
+The property only applies to operations that declare a `uriTemplate` and a `routeName`. The route
+itself is not changed.
+
 ## Changing the Name of a Definition
 
 API Platform generates a definition name based on the serializer `groups` defined in the
