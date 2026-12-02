@@ -136,11 +136,12 @@ convert them into `404` errors:
 api_platform:
     # ...
     exception_to_status:
-        # The 4 following handlers are registered by default, keep those lines to prevent unexpected side effects
+        # The 5 following handlers are registered by default, keep those lines to prevent unexpected side effects
         Symfony\Component\Serializer\Exception\ExceptionInterface: 400 # Use a raw status code (recommended)
         ApiPlatform\Metadata\Exception\InvalidArgumentException: !php/const Symfony\Component\HttpFoundation\Response::HTTP_BAD_REQUEST
         Doctrine\ORM\OptimisticLockException: 409 # Doctrine ORM only
         Doctrine\DBAL\Exception\UniqueConstraintViolationException: !php/const Symfony\Component\HttpFoundation\Response::HTTP_UNPROCESSABLE_ENTITY # Doctrine ORM only, since API Platform 5.0
+        Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException: 409 # Doctrine ORM only, since API Platform 5.1
 
         # Validation exception
         ApiPlatform\Validator\Exception\ValidationException: !php/const Symfony\Component\HttpFoundation\Response::HTTP_UNPROCESSABLE_ENTITY
@@ -148,6 +149,11 @@ api_platform:
         # Custom mapping
         App\Exception\ProductNotFoundException: 404 # Here is the handler for our custom exception
 ```
+
+> [!NOTE] Since API Platform 5.1, `Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException`
+> is mapped to `409 Conflict` by default. Deleting a row that other rows still reference no longer
+> results in a `500` error. The status applies as well when a write refers to a row that does not
+> exist, as `exception_to_status` maps an exception class to a single status.
 
 ### Exception to status Configuration using Laravel
 
