@@ -48,6 +48,7 @@ chapters:
       - security
       - content-negotiation
       - jsonapi
+      - hal
       - pagination
       - deprecations
       - default-order
