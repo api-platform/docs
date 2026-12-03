@@ -251,3 +251,60 @@ Content-Type: application/vnd.api+json
     }
 }
 ```
+
+## Resource Identifier Conflicts
+
+Since API Platform 5.1, a `PATCH` or `PUT` request whose `data.id` does not match the identifier of
+the endpoint is rejected with a `409 Conflict`, as the
+[specification requires](https://jsonapi.org/format/#crud-updating-responses-409). Previously, the
+request was applied to the resource of the endpoint and the `data.id` was ignored. No configuration
+is needed.
+
+With `strict_resource_type` enabled, a mismatched `data.type` is also rejected with a `409` on
+`PATCH` and `PUT`.
+
+## Strict Member Names
+
+A resource with `id`, `type`, `links`, `relationships` or `included` properties collides with the
+members of a JSON:API resource object. By default, API Platform renames these properties by
+prefixing them with an underscore (`_id`, `_type`, `_links`, `_relationships` and `_included`).
+Member names starting with an underscore are not valid according to the
+[specification](https://jsonapi.org/format/#document-member-names).
+
+Since API Platform 5.1, the opt-in `strict_member_names` option exposes the `id` and `type`
+properties as the `resourceId` and `resourceType` attributes. The `links`, `relationships` and
+`included` properties are no longer renamed. The option also applies to the generated JSON Schema
+and OpenAPI documentation.
+
+**Symfony:**
+
+```yaml
+# config/packages/api_platform.yaml
+api_platform:
+    jsonapi:
+        strict_member_names: true
+```
+
+**Laravel** (`config/api-platform.php`):
+
+```php
+'jsonapi' => [
+    'strict_member_names' => true,
+],
+```
+
+With this option, a `Book` resource exposing a `type` property is serialized as:
+
+```json
+{
+    "data": {
+        "id": "1",
+        "type": "Book",
+        "attributes": {
+            "resourceType": "novel"
+        }
+    }
+}
+```
+
+> [!WARNING] Enabling the option changes the names clients send and receive for these properties.
