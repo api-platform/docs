@@ -49,7 +49,7 @@ API Platform 5.1 can build JSON Schemas with the
 [`symfony/json-schema`](https://github.com/symfony/json-schema) component instead of
 `ApiPlatform\JsonSchema\SchemaFactory`. The generated schemas are meant to match the legacy ones:
 the same functional test goldens run against both implementations
-([`GoldenSchemaTest`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/tests/Functional/JsonSchema/GoldenSchemaTest.php)).
+([`GoldenSchemaTest`](https://github.com/api-platform/core/blob/main/tests/Functional/JsonSchema/GoldenSchemaTest.php)).
 
 #### Enable the Generator
 
@@ -68,9 +68,9 @@ api_platform:
 ```
 
 The option is defined in
-[`Configuration.php`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/Symfony/Bundle/DependencyInjection/Configuration.php).
+[`Configuration.php`](https://github.com/api-platform/core/blob/main/src/Symfony/Bundle/DependencyInjection/Configuration.php).
 If `symfony/json-schema` is missing, the container throws a `LogicException` at compile time
-([`ApiPlatformExtension.php`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/Symfony/Bundle/DependencyInjection/ApiPlatformExtension.php)).
+([`ApiPlatformExtension.php`](https://github.com/api-platform/core/blob/main/src/Symfony/Bundle/DependencyInjection/ApiPlatformExtension.php)).
 
 The generator is available with the Symfony integration only. The Laravel service provider
 (`ApiPlatform\Laravel\ApiPlatformProvider`) has no such option and keeps registering the legacy
@@ -79,15 +79,15 @@ The generator is available with the Symfony integration only. The Laravel servic
 #### What Keeps Working
 
 When the flag is on,
-[`json_schema_generator.php`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/Symfony/Bundle/Resources/config/json_schema_generator.php)
+[`json_schema_generator.php`](https://github.com/api-platform/core/blob/main/src/Symfony/Bundle/Resources/config/json_schema_generator.php)
 redefines the `api_platform.json_schema.schema_factory` service with
-[`ApiPlatform\JsonSchema\Generator\GeneratorSchemaFactory`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/JsonSchema/Generator/GeneratorSchemaFactory.php),
+[`ApiPlatform\JsonSchema\Generator\GeneratorSchemaFactory`](https://github.com/api-platform/core/blob/main/src/JsonSchema/Generator/GeneratorSchemaFactory.php),
 which implements `ApiPlatform\JsonSchema\SchemaFactoryInterface`. Everything that targets the
 service id or the interface keeps working:
 
 - The `ApiPlatform\JsonSchema\SchemaFactoryInterface` alias still points to
   `api_platform.json_schema.schema_factory`
-  ([`json_schema.php`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/Symfony/Bundle/Resources/config/json_schema.php)).
+  ([`json_schema.php`](https://github.com/api-platform/core/blob/main/src/Symfony/Bundle/Resources/config/json_schema.php)).
 - The format wrappers still decorate `api_platform.json_schema.schema_factory`: Hydra, JSON:API and
   HAL at priority `0`, `ApiPlatform\JsonSchema\BackwardCompatibleSchemaFactory` at priority `-2`.
   Your own decorators of that id keep applying on top of the generator.
@@ -108,13 +108,13 @@ effect on the core schema factory.
   `SchemaFactoryInterface`. The generator does not implement `SchemaFactoryAwareInterface`.
 - `api_platform.json_schema.definition_name_factory` (`DefinitionNameFactory`,
   `DefinitionNameFactoryInterface`) is replaced by
-  [`ApiPlatform\JsonSchema\Generator\ApiPlatformDefinitionPolicy`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/JsonSchema/Generator/ApiPlatformDefinitionPolicy.php),
+  [`ApiPlatform\JsonSchema\Generator\ApiPlatformDefinitionPolicy`](https://github.com/api-platform/core/blob/main/src/JsonSchema/Generator/ApiPlatformDefinitionPolicy.php),
   service `api_platform.json_schema.generator.definition_policy`, an implementation of
   `Symfony\Component\JsonSchema\DefinitionPolicy\DefinitionPolicyInterface`.
 - The property schema logic of `SchemaFactory` is replaced by
-  [`ApiPropertySchemaProvider`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/JsonSchema/Generator/ApiPropertySchemaProvider.php)
+  [`ApiPropertySchemaProvider`](https://github.com/api-platform/core/blob/main/src/JsonSchema/Generator/ApiPropertySchemaProvider.php)
   (`PropertySchemaProviderInterface`) and
-  [`ApiPropertySchemaEnricher`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/JsonSchema/Generator/ApiPropertySchemaEnricher.php)
+  [`ApiPropertySchemaEnricher`](https://github.com/api-platform/core/blob/main/src/JsonSchema/Generator/ApiPropertySchemaEnricher.php)
   (`PropertySchemaEnricherInterface`), both in `ApiPlatform\JsonSchema\Generator`.
 
 The definition name factory is still passed to the Hydra, JSON:API and HAL wrappers (`hydra.php`,
@@ -170,7 +170,7 @@ public function process(
 on the inline schemas returned by a class schema resolver.
 
 Register a processor with the
-[`ApiPlatform\Metadata\AsJsonSchemaDefinitionProcessor`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/Metadata/AsJsonSchemaDefinitionProcessor.php)
+[`ApiPlatform\Metadata\AsJsonSchemaDefinitionProcessor`](https://github.com/api-platform/core/blob/main/src/Metadata/AsJsonSchemaDefinitionProcessor.php)
 attribute. With autoconfiguration, the Symfony bundle adds the
 `api_platform.json_schema.definition_processor` tag and throws a `RuntimeException` if the class
 does not implement `DefinitionProcessorInterface`. Without autoconfiguration, tag the service
@@ -209,7 +209,7 @@ final class RelaxedBookDefinitionProcessor implements DefinitionProcessorInterfa
 ```
 
 This is the logic of the built-in
-[`PartialUpdateDefinitionProcessor`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/JsonSchema/Generator/PartialUpdateDefinitionProcessor.php),
+[`PartialUpdateDefinitionProcessor`](https://github.com/api-platform/core/blob/main/src/JsonSchema/Generator/PartialUpdateDefinitionProcessor.php),
 which drops `required` on partial updates. Ordering: `GeneratorSchemaFactory` runs
 `PartialUpdateDefinitionProcessor`, `NestedOperationDefinitionProcessor` and, when a class
 discriminator resolver exists, `DiscriminatorDefinitionProcessor` first, then the tagged processors
@@ -226,7 +226,7 @@ services:
 ```
 
 When JSON-LD is enabled, the bundle registers `ApiPlatform\Hydra\JsonSchema\ItemDefinitionProcessor`
-([source](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/Hydra/JsonSchema/ItemDefinitionProcessor.php))
+([source](https://github.com/api-platform/core/blob/main/src/Hydra/JsonSchema/ItemDefinitionProcessor.php))
 the same way.
 
 #### Output Differences
@@ -240,14 +240,14 @@ generator-specific behaviors that are visible in code:
   namespace segments, as before.
 - Discriminator maps keep `enum` with a single value on the type property, and the OpenAPI 3 dialect
   keeps the `discriminator` object with `propertyName` and `mapping`
-  ([`DiscriminatorDefinitionProcessor.php`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/JsonSchema/Generator/DiscriminatorDefinitionProcessor.php),
+  ([`DiscriminatorDefinitionProcessor.php`](https://github.com/api-platform/core/blob/main/src/JsonSchema/Generator/DiscriminatorDefinitionProcessor.php),
   golden
-  [`input_discriminator_map.json`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/tests/Functional/JsonSchema/golden/input_discriminator_map.json)).
+  [`input_discriminator_map.json`](https://github.com/api-platform/core/blob/main/tests/Functional/JsonSchema/golden/input_discriminator_map.json)).
   The Swagger 2 dialect gets no `oneOf` or `discriminator`.
 - With the flag on, the Hydra wrapper receives `$addReferencedItemBaseSchemas: true` and adds the
   `HydraItemBaseSchema` and `HydraItemBaseSchemaWithoutId` definitions to the document when a
   definition references them through `allOf`
-  ([`ItemDefinitionProcessor.php`](https://github.com/soyuka/core/blob/feat/json-schema-kernel/src/Hydra/JsonSchema/ItemDefinitionProcessor.php)).
+  ([`ItemDefinitionProcessor.php`](https://github.com/api-platform/core/blob/main/src/Hydra/JsonSchema/ItemDefinitionProcessor.php)).
 
 If a schema differs from the legacy output for your resources and the difference is not listed here,
 report it on [GitHub](https://github.com/api-platform/core/issues).
