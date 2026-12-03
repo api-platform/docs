@@ -67,10 +67,10 @@ a new instance:
 - **`IriFilter`**: For filtering by IRIs (e.g., relations). Supports dot notation for nested
   associations.
     - Usage: `new QueryParameter(filter: IriFilter::class)`
-- **`ComparisonFilter`**: A decorator that wraps an equality filter (`ExactFilter`, `UuidFilter`) to
-  add `gt`, `gte`, `lt`, `lte`, `ne`, and a native `between` (`[between]=X..Y`) operator.
-  Recommended for numeric comparisons. (`DateFilter` is kept as a drop-in filter — see below;
-  `RangeFilter` is deprecated in its favor.)
+- **`ComparisonFilter`**: A decorator that wraps an equality filter (`ExactFilter`, or `UuidFilter`
+  with Doctrine ORM) to add `gt`, `gte`, `lt`, `lte`, `ne`, and a native `between`
+  (`[between]=X..Y`) operator. Recommended for numeric comparisons. (`DateFilter` is kept as a
+  drop-in filter — see below; `RangeFilter` is deprecated in its favor.)
     - Usage:
       `new QueryParameter(filter: new ComparisonFilter(new ExactFilter()), property: 'price')`
 - **`FreeTextQueryFilter`**: Applies a filter across multiple properties using a single parameter.
@@ -788,6 +788,9 @@ Parameter Providers are powerful services that can inspect, transform, or provid
 parameters. They can even modify the current `Operation` metadata on the fly. A provider is a class
 that implements `ApiPlatform\State\ParameterProviderInterface`.
 
+Some filters set their own provider, for instance `IriFilter` uses `IriConverterParameterProvider`.
+When a `provider` is declared on the parameter, it is used instead.
+
 ### `IriConverterParameterProvider`
 
 This built-in provider takes an IRI string (e.g., `/users/1`) and converts it into the corresponding
@@ -836,6 +839,24 @@ The `IriConverterParameterProvider` supports the following options in `extraProp
 
 - **`fetch_data`**: Boolean (default: `false`) - When `true`, forces the IRI converter to fetch the
   actual entity data instead of just creating a reference.
+- **`throw_invalid_argument`**: Boolean (default: `false`) - When `true`, propagate invalid IRI
+  exceptions instead of logging them. With the default Symfony exception mapping, this returns
+  HTTP 400. This applies to both single IRIs and arrays.
+- **`throw_not_found`**: Boolean (default: `false`) - When `true`, propagate exceptions for
+  resources that cannot be found. Use `fetch_data: true` when the converter must check that the
+  resource exists.
+
+For example, to reject malformed IRIs in an `IriFilter` parameter:
+
+```php
+use ApiPlatform\Doctrine\Orm\Filter\IriFilter;
+use ApiPlatform\Metadata\QueryParameter;
+
+new QueryParameter(
+    filter: new IriFilter(),
+    extraProperties: ['throw_invalid_argument' => true],
+)
+```
 
 ### `ReadLinkParameterProvider`
 
