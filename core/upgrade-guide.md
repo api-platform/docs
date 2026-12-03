@@ -2,7 +2,18 @@
 
 ## API Platform 5.0 to 5.1
 
-5.1 only adds deprecations, they keep working until they are removed in 6.0.
+5.1 changes one default behavior and adds deprecations. The deprecations keep working until they are
+removed in 6.0.
+
+### API Platform 5.1 Behavioral Changes
+
+#### JSON-LD Representations Expose Their Operations
+
+JSON-LD items and collections now expose the operations sharing their IRI, filtered by their
+security, in a `hydra:operation` property (`operation` without the `hydra:` prefix). Use the
+`hydraOperations` option of an operation to narrow or remove them, or set the
+`serializer.hydra_operations` configuration to `false` to keep the previous responses. See
+[The `hydra:operation` Property](extending-jsonld-context.md#the-hydraoperation-property).
 
 ### API Platform 5.1 Deprecations
 
