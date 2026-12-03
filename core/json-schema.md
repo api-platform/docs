@@ -152,6 +152,15 @@ with a resource or a DTO class references its schema.
 A list shape such as `array{int, string}` is serialized as a JSON array, so it keeps being
 documented as an array.
 
+## Using the Symfony JsonSchema Component (Experimental)
+
+Since API Platform 5.1, the Symfony integration can build schemas with the
+[`symfony/json-schema`](https://github.com/symfony/json-schema) component by setting
+`api_platform.json_schema.generator: true`. The option is experimental and not available with
+Laravel. See the [upgrade guide](upgrade-guide.md#json-schema-generator-experimental) for the
+migration steps, the services that no longer apply, and the `#[AsJsonSchemaDefinitionProcessor]`
+extension point.
+
 ## Generating a JSON Schema Programmatically
 
 To generate JSON Schemas programmatically, use the `api_platform.json_schema.schema_factory`.
