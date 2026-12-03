@@ -324,6 +324,10 @@ api_platform:
         normalization_context:
             # Default value to omit null values in conformance with the JSON Merge Patch RFC.
             skip_null_values: true
+
+            # Set to false to disable the generation of Skolem IRIs (`/.well-known/genid/{id}`) globally.
+            # Available since API Platform 4.3, see the serialization documentation.
+            gen_id: true
         denormalization_context: ~
         swagger_context: ~
         openapi_context: ~
@@ -756,6 +760,10 @@ return [
         'normalization_context' => [
             // Default value to omit null values in conformance with the JSON Merge Patch RFC.
             'skip_null_values' => true,
+
+            // Set to false to disable the generation of Skolem IRIs (`/.well-known/genid/{id}`) globally.
+            // Available since API Platform 4.3, see the serialization documentation.
+            'gen_id' => true,
         ],
 
         'denormalization_context' => null,
