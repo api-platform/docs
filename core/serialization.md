@@ -532,6 +532,56 @@ The following rules apply when denormalizing embedded relations:
 
 You can specify as many embedded relation levels as you want.
 
+### Merging Maps on PATCH
+
+Since API Platform 5.1, a `PATCH` request can deep-merge string-keyed maps as
+[RFC 7396 (JSON Merge Patch)](https://datatracker.ietf.org/doc/html/rfc7396) describes. A property
+typed `array<string, mixed>` is serialized as a JSON object. By default, a `PATCH` replaces it
+wholesale, and a `null` member is stored as a value.
+
+Set the `api_merge_patch_maps` denormalization context option to merge the map instead:
+
+- members present in the request are merged recursively into the current map;
+- a member set to `null` removes the key;
+- lists are replaced, not merged;
+- validation runs on the merged value.
+
+```php
+<?php
+// api/src/ApiResource/Settings.php with Symfony or app/ApiResource/Settings.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Patch;
+
+#[ApiResource(operations: [
+    new Patch(denormalizationContext: ['api_merge_patch_maps' => true]),
+])]
+class Settings
+{
+    /**
+     * @var array<string, mixed>
+     */
+    public array $settings = [];
+}
+```
+
+With the stored value `{"a": 1, "b": 2, "c": {"e": 2}}`, this request:
+
+```http
+PATCH /settings/1
+Content-Type: application/merge-patch+json
+
+{"settings": {"b": null, "c": {"d": 1}}}
+```
+
+results in `{"a": 1, "c": {"e": 2, "d": 1}}`.
+
+The option is off by default because it changes the behavior of existing clients. It applies to
+every `PATCH` operation that sets it, whatever the format. It is planned to become the default in
+API Platform 6.0 ([api-platform/core#8931](https://github.com/api-platform/core/issues/8931)). Set
+it to `false` explicitly to keep the current behavior.
+
 ### Force IRI with relations of the same type (parent/childs relations)
 
 It is a common problem to have entities that reference other entities of the same type:
