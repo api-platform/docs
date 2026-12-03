@@ -878,6 +878,24 @@ JSON Schema and OpenAPI type of the parameter is a plain `string`, without `form
 
 Without `format`, the filter accepts any value supported by the `\DateTime` constructor.
 
+### Validation
+
+Since API Platform 5.1, the value of a `DateFilter` parameter is validated. Its JSON Schema is an
+object with one string per operator (`after`, `before`, `strictly_after` and `strictly_before`), and
+the parameter is checked against it. A request that does not match, such as an unknown operator, an
+empty value or an array as the value of an operator, is rejected with a `422` response. The
+violation is reported on the operator property path:
+
+```http
+GET /articles?publishedAt[after][]=2024-01-01
+```
+
+The response has a violation on `publishedAt[after]` with the message
+`This value should be of type string.`
+
+The same applies to the Laravel [`DateFilter`](../laravel/filters.md#date). A value that is a string
+but not a valid date is still ignored by the filter.
+
 ### Date Filter using the ApiFilter Attribute Syntax (not recommended)
 
 Basically the ApiFilter declares the correct service under the hood. We recommend to use
