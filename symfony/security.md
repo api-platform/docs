@@ -453,6 +453,38 @@ When no explicit `securityMessage` is configured, API Platform falls back to
 > safeguard: write vote reasons as if any caller could read them, and never put roles, ownership
 > details, or other authorization internals in them.
 
+### Voter Reasons for Link and Parameter Security
+
+Since API Platform 5.1, voter reasons are also preserved when the `security` expression of a
+[`Link`](../core/subresources.md) or of a [parameter](../core/filters.md#parameter-security) denies
+access. The behavior is the same as for the `security` option of an operation: without an explicit
+`securityMessage`, the reasons are added to the `detail` of the 403 response, subject to the same
+`kernel.debug` restriction described above.
+
+```php
+<?php
+// api/src/ApiResource/Review.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\Link;
+
+#[ApiResource(
+    uriTemplate: '/books/{bookId}/reviews',
+    uriVariables: [
+        'bookId' => new Link(fromClass: Book::class, toProperty: 'book', security: "is_granted('VIEW', book)"),
+    ],
+    operations: [new GetCollection()],
+)]
+class Review
+{
+    // ...
+}
+```
+
+GraphQL operations never expose the voter reasons.
+
 ## Throwing `AccessDeniedException` Directly
 
 You are not limited to `security` expressions and voters: any provider, processor, or voter can deny
