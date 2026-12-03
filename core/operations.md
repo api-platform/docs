@@ -612,7 +612,7 @@ For example:
 // api/src/Entity/Book.php
 namespace App\Entity;
 
-use ApiPlatform\Action\NotFoundAction;
+use ApiPlatform\Symfony\Action\NotFoundAction;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
@@ -645,7 +645,7 @@ resources:
                 status: 301
             ApiPlatform\Metadata\Get:
                 uriTemplate: "/grimoire/{id}"
-                controller: ApiPlatform\Action\NotFoundAction
+                controller: ApiPlatform\Symfony\Action\NotFoundAction
                 read: false
                 output: false
 ```
@@ -662,7 +662,7 @@ resources:
         <operations>
             <operation class="ApiPlatform\Metadata\Post" uriTemplate="/grimoire" status="301" />
             <operation class="ApiPlatform\Metadata\Get" uriTemplate="/grimoire/{id}"
-                       controller="ApiPlatform\Action\NotFoundAction" read="false" output="false" />
+                       controller="ApiPlatform\Symfony\Action\NotFoundAction" read="false" output="false" />
         </operations>
     </resource>
 </resources>

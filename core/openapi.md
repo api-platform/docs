@@ -645,7 +645,7 @@ With Symfony:
 ```yaml
 # api/config/packages/api_platform.yaml
 api_platform:
-    swagger:
+    openapi:
         scalar_extra_configuration:
             theme: "purple"
             darkMode: true

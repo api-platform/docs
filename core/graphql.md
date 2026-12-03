@@ -1343,7 +1343,13 @@ To get the next page, you would add the `endCursor` from the current page as the
 
 ```graphql
 {
-    offers(first: 10, after: "endCursor") {}
+    offers(first: 10, after: "endCursor") {
+        edges {
+            node {
+                id
+            }
+        }
+    }
 }
 ```
 
@@ -1352,7 +1358,13 @@ parameter.
 
 ```graphql
 {
-    offers(last: 10, before: "startCursor") {}
+    offers(last: 10, before: "startCursor") {
+        edges {
+            node {
+                id
+            }
+        }
+    }
 }
 ```
 
