@@ -374,6 +374,59 @@ Any class implementing `PurgeTagProviderInterface` placed inside your `app/` dir
 automatically discovered and tagged with `PurgeTagProviderInterface::class` by API Platform's
 autoconfiguration, like other API Platform services. No further setup is required.
 
+### Resources Backed by Another Object
+
+Since API Platform 5.1, the built-in invalidation listener asks the
+`ApiPlatform\State\ResourceObjectResolverInterface` service which resources expose a persisted
+object. When one object backs several resources (through `stateOptions` or an ObjectMapper `#[Map]`,
+see [Using DTOs](dto.md)), the listener only knows about the Doctrine entity class, and the resolver
+turns it into the resource objects to purge.
+
+The default `api_platform.state.resource_object_resolver` service returns the object itself when it
+is a resource. Otherwise, it maps the object to each `#[Map]` target. The listener then purges the
+item and the collections of every resolved resource, including the collections that have URI
+variables (subresources).
+
+When the target resource depends on the data, decorate the resolver. The following example maps a
+`ProductEntity` to a `Bundle` or a `Product` resource, depending on the object:
+
+```php
+<?php
+// api/src/State/ProductResourceObjectResolver.php
+namespace App\State;
+
+use ApiPlatform\State\ResourceObjectResolverInterface;
+use App\ApiResource\Bundle;
+use App\ApiResource\Product;
+use App\Entity\ProductEntity;
+use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
+use Symfony\Component\ObjectMapper\ObjectMapperInterface;
+
+#[AsDecorator('api_platform.state.resource_object_resolver')]
+final readonly class ProductResourceObjectResolver implements ResourceObjectResolverInterface
+{
+    public function __construct(
+        private ResourceObjectResolverInterface $inner,
+        private ObjectMapperInterface $objectMapper,
+    ) {
+    }
+
+    public function resolve(object $data): iterable
+    {
+        if (!$data instanceof ProductEntity) {
+            return $this->inner->resolve($data);
+        }
+
+        return [$this->objectMapper->map($data, $data->isBundle ? Bundle::class : Product::class)];
+    }
+}
+```
+
+Updating a `ProductEntity` now purges `/bundles/1` (or `/products/1`) and its collection.
+
+The same resolver is available for
+[Mercure](mercure.md#publishing-updates-for-resources-backed-by-another-object).
+
 ## Setting Custom HTTP Cache Headers
 
 The `cacheHeaders` attribute can be used to set custom HTTP cache headers:
