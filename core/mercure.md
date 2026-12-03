@@ -178,6 +178,26 @@ In addition to `private`, the following options are available:
 - `retry`: the `retry` field of the SSE, if not set this field is omitted
 - `normalization_context`: the specific normalization context to use for the update.
 
+## Publishing Updates for Resources Backed by Another Object
+
+By default, the Doctrine listener only publishes the objects that are resources. When one persisted
+object backs several resources (through `stateOptions` or an ObjectMapper `#[Map]`, see
+[Using DTOs](dto.md)), the update is either skipped or published with the entity itself.
+
+Since API Platform 5.1, set `resolve_resource_objects` to publish one update per resource that
+exposes the persisted object, on the topic of that resource:
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    mercure:
+        resolve_resource_objects: true
+```
+
+The resources are resolved by the `api_platform.state.resource_object_resolver` service. When the
+target resource depends on the data, decorate it as described in
+[Resources Backed by Another Object](performance.md#resources-backed-by-another-object).
+
 ## Dispatching Restrictive Updates (Security Mode)
 
 Use `iri` (iriConverter) and `escape` (rawurlencode) functions to add an alternative topic, in order

@@ -694,7 +694,8 @@ used for operation-level `provider`) or a service implementing
 `ApiPlatform\State\ParameterProviderInterface`. The value set by the provider remains available on
 the `Parameter`. Since API Platform 5.0, that value also replaces the URI variable used to fetch the
 resource. This lets a provider transform an identifier before the resource lookup happens, for
-example to decode it:
+example to decode it. Parameters are immutable (since API Platform 5.1), so the provider returns a
+new `Parameter` holding the resolved value:
 
 ```php
 <?php
@@ -726,9 +727,9 @@ class Base64UriVariableDummy
     #[ORM\Column]
     public string $name;
 
-    public static function decodeName(Parameter $parameter, array $parameters = [], array $context = []): void
+    public static function decodeName(Parameter $parameter, array $parameters = [], array $context = []): Parameter
     {
-        $parameter->setValue(base64_decode((string) $parameter->getValue(), true));
+        return $parameter->withValue(base64_decode((string) $parameter->getValue(), true));
     }
 }
 ```
@@ -816,6 +817,49 @@ class WriteUriVariableLinkResource
 Without `write_uri_variable: true`, `ReadLinkParameterProvider` still resolves and exposes the
 linked `Dummy` through `$operation->getParameters()->get('id')->getValue()` (useful for a `security`
 expression on the `Link`), but `$uriVariables['id']` stays the raw identifier from the URI.
+
+## Returning a Hydra Collection
+
+Since API Platform 5.1, a state provider can return an `ApiPlatform\Hydra\Collection` instead of a
+bare iterable. The object is authoritative for the `jsonld` format: API Platform emits only the
+fields you set, and it does not add pagination or filter information on its own.
+
+```php
+<?php
+// api/src/ApiResource/Book.php with Symfony or app/ApiResource/Book.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Hydra\Collection;
+use ApiPlatform\Hydra\PartialCollectionView;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\Operation;
+
+#[GetCollection(uriTemplate: '/books', provider: [self::class, 'provide'])]
+class Book
+{
+    public function __construct(public string $id, public string $title)
+    {
+    }
+
+    public static function provide(Operation $operation, array $uriVariables = [], array $context = []): Collection
+    {
+        $collection = new Collection();
+        $collection->member = [new self('1', 'Hyperion'), new self('2', 'Endymion')];
+        $collection->totalItems = 2;
+        $collection->view = new PartialCollectionView('/books?page=1', first: '/books?page=1', last: '/books?page=1');
+
+        return $collection;
+    }
+}
+```
+
+The following rules apply:
+
+- `member` is the only required property.
+- `totalItems` defaults to the number of members when `member` is countable.
+- `view` (`hydra:view`) and `search` (`hydra:search`) are emitted only when you set them.
+- `id` and `context` (`@id` and `@context`) are generated from the resource when they are `null`. An
+  explicit value wins.
 
 ## Registering Services Without Autowiring (only for the Symfony variant)
 
