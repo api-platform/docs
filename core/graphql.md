@@ -1273,7 +1273,17 @@ To get the next page, you would add the `endCursor` from the current page as the
 
 ```graphql
 {
-    offers(first: 10, after: "endCursor") {}
+    offers(first: 10, after: "endCursor") {
+        pageInfo {
+            endCursor
+            hasNextPage
+        }
+        edges {
+            node {
+                id
+            }
+        }
+    }
 }
 ```
 
@@ -1282,7 +1292,17 @@ parameter.
 
 ```graphql
 {
-    offers(last: 10, before: "startCursor") {}
+    offers(last: 10, before: "startCursor") {
+        pageInfo {
+            startCursor
+            hasPreviousPage
+        }
+        edges {
+            node {
+                id
+            }
+        }
+    }
 }
 ```
 
@@ -2717,6 +2737,44 @@ Your custom type is now registered and is available in the `TypesContainer`.
 To use it please [modify the extracted types](#modify-the-extracted-types) or use it directly in
 [custom queries](#custom-queries) or [custom mutations](#custom-mutations).
 
+## Arrays of Scalars
+
+Since API Platform 5.1, a property typed as a list of `bool`, `int`, `float` or `string` is exposed
+as a GraphQL list of the matching scalar, instead of the `Iterable` scalar:
+
+```php
+<?php
+// api/src/ApiResource/Book.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource]
+class Book
+{
+    /** @var list<string> */
+    public array $tags = [];
+
+    /** @var list<int> */
+    public array $ratings = [];
+}
+```
+
+The `tags` and `ratings` fields are respectively typed `[String]` and `[Int]` in the schema.
+
+| PHP type                                                                      | GraphQL type |
+| ----------------------------------------------------------------------------- | ------------ |
+| `list<bool>`, `bool[]`, `array<int, bool>`, `iterable<bool>`                  | `[Boolean]`  |
+| `list<int>`, `int[]`, `array<int, int>`, `iterable<int>`                      | `[Int]`      |
+| `list<float>`, `float[]`, `array<int, float>`, `iterable<float>`              | `[Float]`    |
+| `list<string>`, `string[]`, `array<int, string>`, `iterable<string>`          | `[String]`   |
+| `array<string, string>` (dictionaries), `mixed`, unions, lists of other types | `Iterable`   |
+
+The elements are nullable: the type is `[String]`, not `[String!]`.
+
+> [!WARNING] This changes the schema type of existing scalar array fields. A client that declares an
+> `Iterable` variable to send such a field must declare a list of the matching scalar instead.
+
 ## Modify the Extracted Types
 
 The GraphQL schema and its types are extracted from your resources. In some cases, you would want to
@@ -3021,7 +3079,7 @@ For handling the upload of multiple files, iterate over `$context['args']['input
 In the constructor of the `MediaObjectNormalizer`, the injected Normalizer must be replaced with the
 one from the `api_platform.graphql.normalizer.item` from GraphQL:
 
-````php
+```php
 <?php
 // api/src/Serializer/MediaObjectNormalizer.php
 
@@ -3038,22 +3096,24 @@ final readonly class MediaObjectNormalizer
 
     // ...
 }
+```
 
 ### Using the `createMediaObject` Mutation
 
 Following the specification, the upload must be done with a `multipart/form-data` content type.
 
-You need to enable it in the [allowed formats of API Platform](content-negotiation.md#configuring-formats-globally):
+You need to enable it in the
+[allowed formats of API Platform](content-negotiation.md#configuring-formats-globally):
 
 #### Modifying allowed formats with Symfony
 
 ```yaml
 # api/config/packages/api_platform.yaml
 api_platform:
-  formats:
-    # ...
-    multipart: ['multipart/form-data']
-````
+    formats:
+        # ...
+        multipart: ["multipart/form-data"]
+```
 
 #### Modifying allowed formats with Laravel
 

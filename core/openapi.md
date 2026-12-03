@@ -420,6 +420,45 @@ resources:
 Note: as your route is not exposed, you may want to return a HTTP 404 if it's called. Prefer using
 the `NotExposedAction` controller instead.
 
+## Documenting Operations That Share a Route
+
+Several operations can point to the same Symfony route with the `routeName` option, for example to
+serve them with a single controller. By default, OpenAPI documents all of them under the path of
+that route.
+
+Since API Platform 5.1, set the `openapi_use_uri_template` extra property to document an operation
+under its own `uriTemplate` instead. Both operations below keep the `/shared/{kind}` route, and
+appear under `/shared/a` and `/shared/b` in the OpenAPI document:
+
+```php
+<?php
+// api/src/ApiResource/Shared.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+
+#[ApiResource(operations: [
+    new Get(
+        uriTemplate: '/shared/a',
+        routeName: 'shared_route',
+        extraProperties: ['openapi_use_uri_template' => true],
+    ),
+    new Get(
+        uriTemplate: '/shared/b',
+        routeName: 'shared_route',
+        extraProperties: ['openapi_use_uri_template' => true],
+    ),
+])]
+class Shared
+{
+    // ...
+}
+```
+
+The property only applies to operations that declare a `uriTemplate` and a `routeName`. The route
+itself is not changed.
+
 ## Changing the Name of a Definition
 
 API Platform generates a definition name based on the serializer `groups` defined in the
@@ -610,6 +649,43 @@ resources:
 </code-selector>
 
 ![Impact on Swagger UI](../symfony/images/swagger-ui-2.png)
+
+## Declaring Tags on an Operation
+
+By default, API Platform tags each operation with the short name of its resource, and lists these
+tags in the `tags` property of the document. Use the `tags` option of an OpenAPI operation to tag it
+differently.
+
+Since API Platform 5.1, the option accepts `Tag` objects in addition to strings. A `Tag` adds a
+description to the document's global `tags` list, next to the tag name set on the operation:
+
+```php
+<?php
+// api/src/ApiResource/Candidate.php with Symfony or app/ApiResource/Candidate.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\OpenApi\Model\Operation;
+use ApiPlatform\OpenApi\Model\Tag;
+
+#[ApiResource(operations: [
+    new Get(openapi: new Operation(tags: [new Tag(name: 'Recruitment', description: 'Hiring workflow')])),
+    new GetCollection(openapi: new Operation(tags: ['Public', new Tag(name: 'Recruitment')])),
+])]
+class Candidate
+{
+    // ...
+}
+```
+
+Strings and `Tag` objects can be mixed. The first declaration of a given tag name wins, and
+overrides the tag API Platform generates from the resource short name. When you configure the `tags`
+option under `api_platform.openapi` (`api-platform.openapi.tags` with Laravel), the configured list
+stays authoritative: tags declared on operations whose name it doesn't contain are appended.
+
+> [!NOTE] `Tag` objects are only supported in PHP attributes, not in YAML or XML configuration.
 
 ## Choosing Between Swagger UI, ReDoc and Scalar
 

@@ -185,32 +185,14 @@ The `DateFilter` allows to filter dates with an operator (`eq`, `lt`, `gt`, `lte
 - `gte` - greater than or equal (after or on)
 - `lt` - less than (strictly before)
 - `lte` - less than or equal (before or on)
-- `after` - alias for `gte`
-- `before` - alias for `lte`
-- `strictly_after` - alias for `gt`
-- `strictly_before` - alias for `lt`
 
 Usage Examples
 
 With the `DateFilter` applied, you can now filter dates between 2024-01-01 and 2024-01-31 using
 these API calls:
 
-#### Option 1: Using gte and lte operators
-
 ```http
 GET /api/your_entities?createdAt[gte]=2024-01-01&createdAt[lte]=2024-01-31
-```
-
-#### Option 2: Using after and before operators
-
-```http
-GET /api/your_entities?createdAt[after]=2024-01-01&createdAt[before]=2024-01-31
-```
-
-#### Option 3: Using strictly_after and strictly_before
-
-```http
-GET /api/your_entities?createdAt[strictly_after]=2023-12-31&createdAt[strictly_before]=2024-02-01
 ```
 
 ```php
@@ -233,6 +215,17 @@ class Book extends Model
 
 Our default strategy is to exclude null values, just remove the `filterContext` if you want to
 exclude nulls.
+
+Since API Platform 5.1, the value of a `DateFilter` parameter is validated. Only the operators above
+are accepted, and each one takes a string. Any other request is rejected with a `422` response:
+
+```http
+GET /api/your_entities?publicationDate[gt][]=2024-01-01
+```
+
+The response has a violation on `publicationDate.gt` with the message
+`The publication date.gt field must be a string.`. In GraphQL, the parameter is an input object with
+one field per operator.
 
 ### Or
 

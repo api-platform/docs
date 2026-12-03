@@ -319,16 +319,16 @@ namespace App\Security\Voter;
 use App\Entity\Book;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
-use Symfony\Component\Security\Core\Security;
+use Symfony\Component\Security\Core\Authorization\AccessDecisionManagerInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 class BookVoter extends Voter
 {
-    private $security = null;
+    private $accessDecisionManager = null;
 
-    public function __construct(Security $security)
+    public function __construct(AccessDecisionManagerInterface $accessDecisionManager)
     {
-        $this->security = $security;
+        $this->accessDecisionManager = $accessDecisionManager;
     }
 
     protected function supports($attribute, $subject): bool
@@ -351,7 +351,7 @@ class BookVoter extends Voter
 
         switch ($attribute) {
             case 'BOOK_CREATE':
-                if ( $this->security->isGranted(Role::ADMIN) ) { return true; }  // only admins can create books
+                if ( $this->accessDecisionManager->decide($token, ['ROLE_ADMIN']) ) { return true; }  // only admins can create books
                 break;
             case 'BOOK_READ':
                 /** ... other authorization rules ... **/
@@ -452,6 +452,38 @@ When no explicit `securityMessage` is configured, API Platform falls back to
 > is always returned verbatim, in every environment. Do not treat `debug: false` as your only
 > safeguard: write vote reasons as if any caller could read them, and never put roles, ownership
 > details, or other authorization internals in them.
+
+### Voter Reasons for Link and Parameter Security
+
+Since API Platform 5.1, voter reasons are also preserved when the `security` expression of a
+[`Link`](../core/subresources.md) or of a [parameter](../core/filters.md#parameter-security) denies
+access. The behavior is the same as for the `security` option of an operation: without an explicit
+`securityMessage`, the reasons are added to the `detail` of the 403 response, subject to the same
+`kernel.debug` restriction described above.
+
+```php
+<?php
+// api/src/ApiResource/Review.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\Link;
+
+#[ApiResource(
+    uriTemplate: '/books/{bookId}/reviews',
+    uriVariables: [
+        'bookId' => new Link(fromClass: Book::class, toProperty: 'book', security: "is_granted('VIEW', book)"),
+    ],
+    operations: [new GetCollection()],
+)]
+class Review
+{
+    // ...
+}
+```
+
+GraphQL operations never expose the voter reasons.
 
 ## Throwing `AccessDeniedException` Directly
 

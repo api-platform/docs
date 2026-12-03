@@ -84,6 +84,11 @@ a new instance:
   [Doctrine Filters documentation](doctrine-filters.md#chain-filter) for details.
     - Usage:
       `new QueryParameter(filter: new ChainFilter([new ExactFilter(), new DateFilter()]), property: 'birthdate')`
+- **`SubtypeFilter`** (Doctrine ORM only, since API Platform 5.1): Decorates a filter to apply it to
+  a property declared on a subclass of a Doctrine inheritance hierarchy. See the
+  [Doctrine Filters documentation](doctrine-filters.md#subtype-filter) for details.
+    - Usage:
+      `new QueryParameter(filter: new SubtypeFilter(Car::class, new ExactFilter()), property: 'seats')`
 - **`BooleanFilter`**: For boolean field filtering (legacy, `ExactFilter` is recommended instead).
     - Usage: `new QueryParameter(filter: BooleanFilter::class)`
 - **`NumericFilter`**: For numeric field filtering (legacy, `ExactFilter` or `ComparisonFilter` is
@@ -337,11 +342,15 @@ class Book
     #[QueryParameter(key: 'search', filter: new PartialSearchFilter())]
     private string $title = '';
 
+    // Operations can also be given by class name
+    #[QueryParameter(key: 'author', filter: new PartialSearchFilter(), operations: [GetCollection::class])]
+    public string $author = '';
+
     // Applies only to GetCollection
     #[QueryParameter(key: 'name', filter: new PartialSearchFilter(), operations: [new GetCollection()])]
     public string $name = '';
 
-    // Applies only to GetCollection (Patch is not in the list of operations)
+    // Error: Patch is not declared in the resource operations
     #[HeaderParameter(key: 'X-Authorization', operations: [new GetCollection(), new Patch()])]
     public string $authToken = '';
 }
@@ -350,9 +359,39 @@ class Book
 Parameters declared on properties are automatically applied to all operations on the resource. You
 can restrict a parameter to specific operations using the `operations` argument.
 
+A parameter declared on an operation takes precedence over a parameter with the same key declared on
+a property:
+
+```php
+<?php
+// api/src/Entity/Book.php
+namespace App\Entity;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\HeaderParameter;
+
+#[ApiResource(
+    operations: [
+        // The header is optional on this operation only
+        new GetCollection(parameters: ['X-Authorization' => new HeaderParameter(required: false)]),
+        new Get(),
+    ],
+)]
+class Book
+{
+    #[HeaderParameter(key: 'X-Authorization', required: true)]
+    public string $authToken = '';
+}
+```
+
 The restriction matches on the operation class, not on a single configured operation. If a resource
 declares two `Get` operations with different URI templates, `operations: [new Get()]` applies the
 parameter to both of them.
+
+Every operation listed in `operations` must be declared on the resource, either in `operations` or
+in `graphQlOperations`, otherwise an error is thrown.
 
 ### Filtering a Single Property
 
@@ -894,8 +933,16 @@ entities:
 ### Creating a Custom Parameter Provider
 
 You can create your own providers to implement any custom logic. A provider must implement
-`ParameterProviderInterface`. The `provide` method can modify the parameter's value or even return a
-modified `Operation` to alter the request handling flow.
+`ParameterProviderInterface`. Parameters are immutable and shared across requests, so the `provide`
+method never modifies the parameter it receives. Since API Platform 5.1, it returns
+`Operation|Parameter|null`:
+
+- a new `Parameter` (`return $parameter->withValue($value);`) to change only the parameter's value,
+- a modified `Operation` (for example holding a replaced parameter) to alter the request handling
+  flow,
+- `null` to leave everything unchanged.
+
+Calling `Parameter::setValue()` is deprecated and will be removed in 6.0.
 
 For instance, a provider could add serialization groups to the normalization context based on a
 query parameter:
@@ -912,7 +959,7 @@ use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 
 final class DynamicGroupProvider implements ParameterProviderInterface
 {
-    public function provide(Parameter $parameter, array $parameters = [], array $context = []): ?Operation
+    public function provide(Parameter $parameter, array $parameters = [], array $context = []): Operation|Parameter|null
     {
         $operation = $context['operation'] ?? null;
         if (!$operation) {
@@ -927,6 +974,28 @@ final class DynamicGroupProvider implements ParameterProviderInterface
         }
 
         return $operation;
+    }
+}
+```
+
+A provider that only transforms the value returns the new parameter:
+
+```php
+<?php
+// src/State/TrimProvider.php
+namespace App\State;
+
+use ApiPlatform\Metadata\Operation;
+use ApiPlatform\Metadata\Parameter;
+use ApiPlatform\State\ParameterProviderInterface;
+
+final class TrimProvider implements ParameterProviderInterface
+{
+    public function provide(Parameter $parameter, array $parameters = [], array $context = []): Operation|Parameter|null
+    {
+        $value = $parameter->getValue();
+
+        return is_string($value) ? $parameter->withValue(trim($value)) : null;
     }
 }
 ```

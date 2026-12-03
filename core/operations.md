@@ -938,6 +938,87 @@ API Platform will find the operation matching this `itemUriTemplate` and use it 
 
 If this option is not set, the first `Get` operation is used to generate the IRI.
 
+### Defining the Canonical URI Template of a Resource
+
+Since API Platform 5.1, the `canonicalUriTemplate` option sets the URI template used to generate the
+IRI of a resource, whatever the operation that handles the request. It is available on
+`#[ApiResource]` and on every HTTP operation.
+
+Without it, an item operation with a custom `uriTemplate` generates the `@id` of its response from
+that URI. The IRI of every relation pointing at the item also uses the first item operation
+declared. With the following resource, `PATCH /books/1/cover` would return
+`"@id": "/books/1/cover"`, and the relations to a book would point at `/books/1/summary`:
+
+<code-selector>
+
+```php
+<?php
+// api/src/ApiResource/Book.php with Symfony or app/ApiResource/Book.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\Patch;
+
+#[ApiResource(
+    canonicalUriTemplate: '/books/{id}',
+    operations: [
+        new Get(uriTemplate: '/books/{id}/summary'),
+        new Get(uriTemplate: '/books/{id}'),
+        new Patch(uriTemplate: '/books/{id}/cover'),
+    ]
+)]
+class Book
+{
+    // ...
+}
+```
+
+```yaml
+# api/config/api_platform/resources.yaml
+# The YAML syntax is only supported for Symfony
+resources:
+    App\ApiResource\Book:
+        canonicalUriTemplate: /books/{id}
+        operations:
+            ApiPlatform\Metadata\Get:
+                uriTemplate: /books/{id}/summary
+            get_book:
+                class: ApiPlatform\Metadata\Get
+                uriTemplate: /books/{id}
+            ApiPlatform\Metadata\Patch:
+                uriTemplate: /books/{id}/cover
+```
+
+```xml
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- api/config/api_platform/resources.xml -->
+<!-- The XML syntax is only supported for Symfony -->
+
+<resources xmlns="https://api-platform.com/schema/metadata/resources-3.0"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="https://api-platform.com/schema/metadata/resources-3.0
+           https://api-platform.com/schema/metadata/resources-3.0.xsd">
+    <resource class="App\ApiResource\Book" canonicalUriTemplate="/books/{id}">
+        <operations>
+            <operation class="ApiPlatform\Metadata\Get" uriTemplate="/books/{id}/summary" />
+            <operation class="ApiPlatform\Metadata\Get" uriTemplate="/books/{id}" />
+            <operation class="ApiPlatform\Metadata\Patch" uriTemplate="/books/{id}/cover" />
+        </operations>
+    </resource>
+</resources>
+```
+
+</code-selector>
+
+With `canonicalUriTemplate`, both the `@id` of a `PATCH /books/1/cover` response and the IRI of any
+relation to a book are `/books/1`.
+
+The value set on an operation takes precedence over the one set on the resource. A template that
+matches no operation is ignored. When no `itemUriTemplate` is set, a `GetCollection`, `Post` or
+`Query` operation also uses `canonicalUriTemplate` to find the operation generating the IRI of its
+members.
+
 ## Expose a Model Without Any Routes
 
 Sometimes, you may want to expose a model, but want it to be used through subrequests only, and
