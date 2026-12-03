@@ -789,7 +789,8 @@ filters will be automatically documented:
 ![Filters documentation](images/filters-documentation.png)
 
 On top of that, some validation rules are automatically added based on the given JSON Schema. You
-can customize the set of rules inside the `constraints` option of a `QueryParameter`.
+can customize the set of rules inside the `constraints` option of a `QueryParameter`: these rules
+replace the generated ones, so add `required` to them when the parameter is required.
 
 API Platform comes with several filters dedicated to Laravel, [check them out](filters.md)!
 
