@@ -407,6 +407,54 @@ properties resolve to `https://schema.org/`:
 }
 ```
 
+### Discriminating Input Types With IRIs
+
+Since API Platform 5.1, when a Symfony `#[DiscriminatorMap]` uses `@type` as its `typeProperty`, the
+JSON-LD denormalizer expands the `@type` of the payload and the keys of the mapping before matching
+them. Both are expanded against the inline `@context` of the request (`@vocab`, prefixes and term
+definitions), so a client can write the type in any equivalent form:
+
+```php
+<?php
+// api/src/ApiResource/ReviewAction.php with Symfony or app/ApiResource/ReviewAction.php with Laravel
+namespace App\ApiResource;
+
+use Symfony\Component\Serializer\Attribute\DiscriminatorMap;
+
+#[DiscriminatorMap(typeProperty: '@type', mapping: [
+    'https://schema.org/LikeAction' => LikeAction::class,
+    'https://schema.org/ShareAction' => ShareAction::class,
+])]
+abstract class ReviewAction
+{
+}
+```
+
+With this mapping, the following payloads all create a `ShareAction`:
+
+```json
+{ "@type": "https://schema.org/ShareAction" }
+```
+
+```json
+{ "@context": { "schema": "https://schema.org/" }, "@type": "schema:ShareAction" }
+```
+
+```json
+{ "@context": { "@vocab": "https://schema.org/" }, "@type": "ShareAction" }
+```
+
+```json
+{ "@context": { "Share": { "@id": "https://schema.org/ShareAction" } }, "@type": "Share" }
+```
+
+When `@type` is an array, the first value that matches a mapping key selects the class. A value that
+matches none, or one that is not a string, gets a `400 Bad Request` response. Remote contexts, given
+as a URL, are not dereferenced: only the inline definitions are used.
+
+The `@type` of a non-resource output keeps the value set by the discriminator instead of the short
+name of the class.
+
 ## Hydra
 
 <p align="center" class="symfonycasts"><a href="https://symfonycasts.com/screencast/api-platform/hydra?cid=apip"><img src="../symfony/images/symfonycasts-player.png" alt="Hydra screencast"><br>Watch the Hydra screencast</a></p>
