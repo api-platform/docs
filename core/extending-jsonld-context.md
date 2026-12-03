@@ -467,6 +467,32 @@ resources:
 
 </code-selector>
 
+### Setting the Title of a Property
+
+Since API Platform 5.1, the `hydra:title` of a property in the generated Hydra API documentation
+(`GET /docs.jsonld`) can be set through the `jsonldContext` option of `#[ApiProperty]`. It defaults
+to the property name.
+
+```php
+<?php
+// api/src/ApiResource/Book.php with Symfony or app/ApiResource/Book.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiProperty;
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource]
+class Book
+{
+    #[ApiProperty(jsonldContext: ['hydra:title' => 'The label'])]
+    public string $label = '';
+}
+```
+
+The `hydra:supportedProperty` entry of `label` now has `"hydra:title": "The label"`. The key follows
+the `hydra:` prefix setting: when the prefix is disabled (see the `hydra_prefix` option), the entry
+is `title` and so is the key to use in `jsonldContext`.
+
 ### The `hydra:memberAssertion` Property
 
 For every resource exposing a collection operation, the generated Hydra API documentation
