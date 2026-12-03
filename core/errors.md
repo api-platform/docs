@@ -33,7 +33,14 @@ to use an [Error Provider](https://api-platform.com/docs/guides/error-provider/)
 
 The decision works like this, if you are using API Platform with Symfony:
 
-1. We look at `exception_to_status` and take one if there's a match
+1. We look at `exception_to_status` and take one if there's a match. By default, this configuration
+   maps the following exceptions (see `addExceptionToStatusSection()` in
+   [`Configuration.php`](https://github.com/api-platform/core/blob/main/src/Symfony/Bundle/DependencyInjection/Configuration.php)):
+    - `Symfony\Component\Serializer\Exception\ExceptionInterface` => 400
+    - `ApiPlatform\Metadata\Exception\InvalidArgumentException` => 400
+    - `Doctrine\ORM\OptimisticLockException` => 409 (Doctrine ORM only)
+    - `Doctrine\DBAL\Exception\UniqueConstraintViolationException` => 422 (Doctrine ORM only, since
+      API Platform 5.0, see [#8478](https://github.com/api-platform/core/pull/8478))
 2. If your exception is a `Symfony\Component\HttpKernel\Exception\HttpExceptionInterface` we get its
    status.
 3. If the exception is a `ApiPlatform\Metadata\Exception\ProblemExceptionInterface` and there is a
@@ -116,8 +123,8 @@ final class ProductManager implements EventSubscriberInterface
 }
 ```
 
-If you use the standard distribution of API Platform, this event listener will be automatically
-registered. If you use a custom installation, [learn how to extend API Platform](extending.md).
+If you use the API Platform Symfony variant, this event listener will be automatically registered.
+If you use a custom installation, [learn how to extend API Platform](extending.md).
 
 Then, configure the framework to catch `App\Exception\ProductNotFoundException` exceptions and
 convert them into `404` errors:
@@ -129,11 +136,12 @@ convert them into `404` errors:
 api_platform:
     # ...
     exception_to_status:
-        # The 4 following handlers are registered by default, keep those lines to prevent unexpected side effects
+        # The 5 following handlers are registered by default, keep those lines to prevent unexpected side effects
         Symfony\Component\Serializer\Exception\ExceptionInterface: 400 # Use a raw status code (recommended)
-        ApiPlatform\Exception\InvalidArgumentException: !php/const Symfony\Component\HttpFoundation\Response::HTTP_BAD_REQUEST
-        ApiPlatform\ParameterValidator\Exception\ValidationExceptionInterface: 400
-        Doctrine\ORM\OptimisticLockException: 409
+        ApiPlatform\Metadata\Exception\InvalidArgumentException: !php/const Symfony\Component\HttpFoundation\Response::HTTP_BAD_REQUEST
+        Doctrine\ORM\OptimisticLockException: 409 # Doctrine ORM only
+        Doctrine\DBAL\Exception\UniqueConstraintViolationException: !php/const Symfony\Component\HttpFoundation\Response::HTTP_UNPROCESSABLE_ENTITY # Doctrine ORM only, since API Platform 5.0
+        Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException: 409 # Doctrine ORM only, since API Platform 5.1
 
         # Validation exception
         ApiPlatform\Validator\Exception\ValidationException: !php/const Symfony\Component\HttpFoundation\Response::HTTP_UNPROCESSABLE_ENTITY
@@ -141,6 +149,11 @@ api_platform:
         # Custom mapping
         App\Exception\ProductNotFoundException: 404 # Here is the handler for our custom exception
 ```
+
+> [!NOTE] Since API Platform 5.1, `Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException`
+> is mapped to `409 Conflict` by default. Deleting a row that other rows still reference no longer
+> results in a `500` error. The status applies as well when a write refers to a row that does not
+> exist, as `exception_to_status` maps an exception class to a single status.
 
 ### Exception to status Configuration using Laravel
 
@@ -163,6 +176,13 @@ return [
     ],
 ];
 ```
+
+> [!WARNING] The `exception_to_status` configuration is **not merged** with the defaults: as soon as
+> you declare your own mapping, it replaces the built-in one entirely. If you omit the default
+> handlers shown above, exceptions that were previously mapped to `400` (such as the
+> `Symfony\Component\Serializer\Exception\ExceptionInterface` thrown when denormalizing a relation
+> to a non-existing item, or an invalid backed enum value) will fall through to the `500` fallback.
+> Always keep the default lines and append your custom mappings to them.
 
 Any type of `Exception` can be thrown, API Platform will convert it to a Symfony's `HttpException`
 (note that it means the exception will be flattened and lose all of its custom properties). The

@@ -44,9 +44,12 @@ chapters:
       - doctrine-filters
       - subresources
       - serialization
+      - polymorphism
       - validation
       - security
       - content-negotiation
+      - jsonapi
+      - hal
       - pagination
       - deprecations
       - default-order
@@ -55,6 +58,8 @@ chapters:
       - dto
       - openapi
       - json-schema
+      - mcp
+      - ai-agents
       - mercure
       - push-relations
       - errors

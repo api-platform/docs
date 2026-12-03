@@ -201,6 +201,64 @@ With this configuration, there are three validation groups:
 
 `putValidation` contains the constraints on the author (length from 2 to 70) field only.
 
+## Validation Groups and the Generated Schema
+
+Validation groups also affect the [JSON Schema](../core/json-schema.md) and
+[OpenAPI](../core/openapi.md) output that API Platform generates.
+
+When a constraint declares an explicit `groups:` option, it leaves the `Default` group (standard
+Symfony semantics). Schema generation is per-operation: if the operation does not declare
+`validationContext`, it falls back to the `Default` group only, so grouped constraints are not
+reflected in the generated schema.
+
+For example, with the following resource:
+
+```php
+<?php
+// api/src/Entity/Order.php
+
+namespace App\Entity;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Post;
+use Symfony\Component\Validator\Constraints as Assert;
+
+#[ApiResource]
+#[Post]
+class Order
+{
+    #[Assert\Choice(choices: ['standard', 'express', 'overnight'], groups: ['postValidation'])]
+    public string $shippingMethod;
+
+    // ...
+}
+```
+
+The `enum` restriction for `shippingMethod` does **not** appear in the generated schema for the
+`Post` operation, because `Choice` belongs to `postValidation`, not `Default`.
+
+To make grouped constraints visible in the schema, declare the matching groups on the operation via
+`validationContext`:
+
+```php
+#[Post(validationContext: ['groups' => ['Default', 'postValidation']])]
+```
+
+Include `'Default'` in the list if the resource also has ungrouped constraints that should still
+apply. Omitting `'Default'` drops all constraints that do not belong to a named group, which is
+standard Symfony group behavior.
+
+### Callable Validation Groups
+
+When `validationContext` uses a callable (a closure or an invokable service) to resolve groups
+dynamically at runtime, those groups **cannot** be reflected in the generated schema. The schema is
+built once per operation at documentation generation time, before any request object is available,
+so the callable is never invoked during schema generation. The schema falls back to the `Default`
+group only.
+
+If accurate OpenAPI / JSON Schema output matters for a given operation, prefer a static group list
+over a callable.
+
 ## Dynamic Validation Groups
 
 If you need to dynamically determine which validation groups to use for an entity in different
@@ -648,3 +706,131 @@ If the submitted data has denormalization errors, the HTTP status code will be s
 
 You can also enable collecting of denormalization errors globally in the
 [Global Resources Defaults](https://api-platform.com/docs/core/configuration/#global-resources-defaults).
+
+## Constraint-Aware 422 for Denormalization Errors
+
+Starting with API Platform 4.4, type mismatches detected during input denormalization (for example,
+the client sends `"foo"` for an `int` field, or `null` for a non-nullable property) are promoted to
+HTTP 422 validation responses when the affected property has a matching Symfony Validator
+constraint. When no matching constraint exists, API Platform rethrows the original serializer
+exception as an honest HTTP 400.
+
+### How It Works
+
+`DeserializeProvider` catches `NotNormalizableValueException` and `PartialDenormalizationException`
+from the Symfony Serializer. It delegates to
+`ApiPlatform\Validator\DenormalizationViolationFactory`, which reads the Symfony Validator metadata
+for the operation's resource class and applies the following rule table:
+
+| Serializer `currentType` | Matching constraint on the property | HTTP status | Violation code              |
+| ------------------------ | ----------------------------------- | ----------- | --------------------------- |
+| `null`                   | `NotBlank`                          | 422         | `NotBlank::IS_BLANK_ERROR`  |
+| `null`                   | `NotNull`                           | 422         | `NotNull::IS_NULL_ERROR`    |
+| any wrong type           | `Type`                              | 422         | `Type::INVALID_TYPE_ERROR`  |
+| any wrong type           | any other constraint                | 422         | `Type::INVALID_TYPE_ERROR`  |
+| any wrong type           | (no constraint)                     | 400         | original exception rethrown |
+
+In `collectDenormalizationErrors` mode (where the serializer raises
+`PartialDenormalizationException` instead of failing on the first error), properties without any
+constraint still emit a generic `Type::INVALID_TYPE_ERROR` violation so the 422 response surface
+remains consistent with prior behavior.
+
+Validation groups set via `Operation::getValidationContext()['groups']` are respected when looking
+up constraints.
+
+### Example
+
+```php
+<?php
+// api/src/Entity/Book.php
+namespace App\Entity;
+
+use ApiPlatform\Metadata\ApiResource;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Validator\Constraints as Assert;
+
+#[ORM\Entity]
+#[ApiResource]
+class Book
+{
+    #[ORM\Id, ORM\Column, ORM\GeneratedValue]
+    private ?int $id = null;
+
+    #[ORM\Column]
+    #[Assert\NotBlank]
+    public string $title;
+
+    #[ORM\Column]
+    #[Assert\NotNull]
+    #[Assert\Type('int')]
+    public int $year;
+}
+```
+
+Sending `null` for the `year` field:
+
+```http
+POST /books HTTP/1.1
+Content-Type: application/ld+json
+
+{"title": "Dune", "year": null}
+```
+
+Returns a 422 using the `NotNull` constraint message:
+
+```json
+{
+    "@context": "/contexts/ConstraintViolationList",
+    "@type": "ConstraintViolationList",
+    "title": "An error occurred",
+    "description": "year: This value should not be null.",
+    "violations": [
+        {
+            "propertyPath": "year",
+            "message": "This value should not be null.",
+            "code": "ad32d13f-c3d4-423b-909a-857b961eb720"
+        }
+    ]
+}
+```
+
+Sending a string for the `year` field:
+
+```http
+POST /books HTTP/1.1
+Content-Type: application/ld+json
+
+{"title": "Dune", "year": "nineteen-sixty-five"}
+```
+
+Returns a 422 using the `Type` constraint message:
+
+```json
+{
+    "@context": "/contexts/ConstraintViolationList",
+    "@type": "ConstraintViolationList",
+    "title": "An error occurred",
+    "description": "year: This value should be of type int.",
+    "violations": [
+        {
+            "propertyPath": "year",
+            "message": "This value should be of type int.",
+            "code": "ba785a8c-82cb-4283-967c-3cf342181b40"
+        }
+    ]
+}
+```
+
+If `year` had no validator constraint at all, both requests would receive HTTP 400 instead.
+
+### Tip: use Symfony Validator auto-mapping
+
+When
+[`framework.validation.auto_mapping`](https://symfony.com/doc/current/validation/auto_mapping.html)
+is enabled, Symfony Validator derives implicit constraints directly from PHP type declarations —
+`string`, `int`, `float`, nullability, `BackedEnum` cases, and more. Every property with a PHP type
+then effectively has a `Type` constraint without any manual annotation.
+
+This means the constraint-aware 422 promotion applies across the board: you get consistent 422
+responses for type mismatches on all typed properties without scattering `#[Assert\Type]`
+everywhere.
