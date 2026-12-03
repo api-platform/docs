@@ -1033,6 +1033,9 @@ scripts and stylesheets, there is no need to override the whole Blade template:
 <link rel="stylesheet" href="/css/swagger-ui-plugin.css" />
 ```
 
+Existing applications must re-publish the assets to get the `apiPlatformSwaggerUiPlugins` hook:
+`php artisan vendor:publish --tag=api-platform-assets --force`.
+
 ## Compatibility Layer with Amazon API Gateway
 
 [AWS API Gateway](https://aws.amazon.com/api-gateway/) supports OpenAPI partially, but it
