@@ -650,6 +650,43 @@ resources:
 
 ![Impact on Swagger UI](../symfony/images/swagger-ui-2.png)
 
+## Declaring Tags on an Operation
+
+By default, API Platform tags each operation with the short name of its resource, and lists these
+tags in the `tags` property of the document. Use the `tags` option of an OpenAPI operation to tag it
+differently.
+
+Since API Platform 5.1, the option accepts `Tag` objects in addition to strings. A `Tag` adds a
+description to the document's global `tags` list, next to the tag name set on the operation:
+
+```php
+<?php
+// api/src/ApiResource/Candidate.php with Symfony or app/ApiResource/Candidate.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\OpenApi\Model\Operation;
+use ApiPlatform\OpenApi\Model\Tag;
+
+#[ApiResource(operations: [
+    new Get(openapi: new Operation(tags: [new Tag(name: 'Recruitment', description: 'Hiring workflow')])),
+    new GetCollection(openapi: new Operation(tags: ['Public', new Tag(name: 'Recruitment')])),
+])]
+class Candidate
+{
+    // ...
+}
+```
+
+Strings and `Tag` objects can be mixed. The first declaration of a given tag name wins, and
+overrides the tag API Platform generates from the resource short name. When you configure the `tags`
+option under `api_platform.openapi` (`api-platform.openapi.tags` with Laravel), the configured list
+stays authoritative: tags declared on operations whose name it doesn't contain are appended.
+
+> [!NOTE] `Tag` objects are only supported in PHP attributes, not in YAML or XML configuration.
+
 ## Choosing Between Swagger UI, ReDoc and Scalar
 
 When the HTML format is served, API Platform can render three different documentation UIs:
