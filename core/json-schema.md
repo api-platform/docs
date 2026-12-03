@@ -106,6 +106,52 @@ class Greeting
 You can obtain more information about the available
 [JSON Schema Types and format here](https://json-schema.org/understanding-json-schema/reference/type.html).
 
+## Describing Array Shapes
+
+Since API Platform 5.1, a property typed with a PHPDoc array shape is documented as an object with
+the `properties` and `required` keywords, instead of a generic map. This requires
+`symfony/type-info` 7.4.20 or 8.1.8 and later.
+
+```php
+<?php
+// api/src/ApiResource/Report.php with Symfony or app/ApiResource/Report.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource]
+class Report
+{
+    /** @var array{total: int, failed?: int} */
+    public array $totals;
+
+    /** @var array{name: string, ...<string, int>} */
+    public array $counters;
+}
+```
+
+The `totals` property has the following schema. Keys marked with `?` are optional and are not listed
+in `required`:
+
+```json
+{
+    "type": "object",
+    "properties": {
+        "total": { "type": "integer" },
+        "failed": { "type": "integer" }
+    },
+    "required": ["total"],
+    "additionalProperties": false
+}
+```
+
+A shape that accepts extra keys, such as `counters`, sets `additionalProperties` to the schema of
+the extra value type (`{"type": "integer"}`) instead of `false`. Shapes can nest, and a value typed
+with a resource or a DTO class references its schema.
+
+A list shape such as `array{int, string}` is serialized as a JSON array, so it keeps being
+documented as an array.
+
 ## Generating a JSON Schema Programmatically
 
 To generate JSON Schemas programmatically, use the `api_platform.json_schema.schema_factory`.
