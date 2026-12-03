@@ -2737,6 +2737,44 @@ Your custom type is now registered and is available in the `TypesContainer`.
 To use it please [modify the extracted types](#modify-the-extracted-types) or use it directly in
 [custom queries](#custom-queries) or [custom mutations](#custom-mutations).
 
+## Arrays of Scalars
+
+Since API Platform 5.1, a property typed as a list of `bool`, `int`, `float` or `string` is exposed
+as a GraphQL list of the matching scalar, instead of the `Iterable` scalar:
+
+```php
+<?php
+// api/src/ApiResource/Book.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource]
+class Book
+{
+    /** @var list<string> */
+    public array $tags = [];
+
+    /** @var list<int> */
+    public array $ratings = [];
+}
+```
+
+The `tags` and `ratings` fields are respectively typed `[String]` and `[Int]` in the schema.
+
+| PHP type                                                                      | GraphQL type |
+| ----------------------------------------------------------------------------- | ------------ |
+| `list<bool>`, `bool[]`, `array<int, bool>`, `iterable<bool>`                  | `[Boolean]`  |
+| `list<int>`, `int[]`, `array<int, int>`, `iterable<int>`                      | `[Int]`      |
+| `list<float>`, `float[]`, `array<int, float>`, `iterable<float>`              | `[Float]`    |
+| `list<string>`, `string[]`, `array<int, string>`, `iterable<string>`          | `[String]`   |
+| `array<string, string>` (dictionaries), `mixed`, unions, lists of other types | `Iterable`   |
+
+The elements are nullable: the type is `[String]`, not `[String!]`.
+
+> [!WARNING] This changes the schema type of existing scalar array fields. A client that declares an
+> `Iterable` variable to send such a field must declare a list of the matching scalar instead.
+
 ## Modify the Extracted Types
 
 The GraphQL schema and its types are extracted from your resources. In some cases, you would want to
