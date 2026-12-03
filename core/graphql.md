@@ -14,8 +14,8 @@ your GraphQL endpoint is ready to go!
 
 ## Enabling GraphQL
 
-To enable GraphQL and its IDE (GraphiQL and GraphQL Playground) in your API, simply require the
-`api-platform/graphql` package using Composer:
+To enable GraphQL and its IDE (GraphiQL) in your API, simply require the `api-platform/graphql`
+package using Composer:
 
 ```console
 composer require api-platform/graphql
@@ -128,90 +128,32 @@ Route::post('/docs/graphiql', GraphiQlAction::class)
     ->name('graphiql');
 ```
 
-## GraphQL Playground
+### Serving GraphiQL Under a Content Security Policy
 
-Another IDE is by default included in API Platform: GraphQL Playground.
+> [!NOTE] This feature is only available with Symfony. Laravel's GraphiQL page is served from its
+> own Blade template and controller, which this feature doesn't cover yet. You're welcome to
+> contribute the Laravel implementation [on GitHub](https://github.com/api-platform/core).
 
-It can be found at `/graphql/graphql_playground`.
+GraphiQL renders its data and loads its scripts through several inline and external `<script>` tags.
+A strict
+[Content-Security-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy)
+that forbids `unsafe-inline` blocks every one of them, unless each tag carries the `nonce` your
+policy expects. API Platform doesn't generate or manage that nonce itself: it looks it up and, when
+found, adds the matching `nonce` attribute to every `<script>` tag it renders, exactly as it does
+for Swagger UI; see
+[Serving Swagger UI Under a Content Security Policy](openapi.md#serving-swagger-ui-under-a-content-security-policy)
+for the full precedence rules (the `_csp_nonce` request attribute, falling back to a Twig
+`csp_nonce()` function such as the one provided by
+[NelmioSecurityBundle](https://github.com/nelmio/NelmioSecurityBundle)).
 
-You can disable it if you want in the configuration.
+## Disabling the Default IDE
 
-### Disable GraphQL Playground with Symfony
+GraphiQL is the only IDE bundled with API Platform. Going to the GraphQL endpoint with your browser
+launches it by default, as `default_ide` defaults to `graphiql`. Set `default_ide` to `false` to
+stop the endpoint from launching it. See [GraphiQL](#graphiql) above to disable or relocate the
+GraphiQL page itself.
 
-```yaml
-# api/config/packages/api_platform.yaml
-api_platform:
-    graphql:
-        graphql_playground:
-            enabled: false
-# ...
-```
-
-### Disable GraphQL Playground with Laravel
-
-> [!WARNING] This is not yet available with Laravel, you're welcome to contribute
-> [on GitHub](https://github.com/api-platform/core)
-
-### Add another Location for GraphQL Playground
-
-You can add a different location besides `/graphql/graphql_playground`.
-
-### Symfony config routes for GraphQL Playground
-
-Using the Symfony variant we can do this modification by adding the following code:
-
-```yaml
-# app/config/routes.yaml
-graphql_playground:
-    path: /docs/graphql_playground
-    controller: api_platform.graphql.action.graphql_playground
-```
-
-### Laravel config routes for GraphQL Playground
-
-Using the Laravel variant we can do this modification by adding the following code:
-
-```php
-// routes/web.php
-use Illuminate\Support\Facades\Route;
-use ApiPlatform\GraphQL\Action\GraphQlPlaygroundAction;
-
-Route::post('/docs/graphql_playground', GraphQlPlaygroundAction::class)
-    ->name('graphql_playground');
-```
-
-## Modifying or Disabling the Default IDE
-
-When going to the GraphQL endpoint, you can choose to launch the IDE you want.
-
-### Symfony config to modifying the default IDE
-
-```yaml
-# api/config/packages/api_platform.yaml
-api_platform:
-    graphql:
-        # Choose between graphiql or graphql-playground
-        default_ide: graphql-playground
-# ...
-```
-
-### Laravel config to modifying the default IDE
-
-```php
-<?php
-// config/api-platform.php
-return [
-    // ....
-    'graphql' => [
-        // Choose between graphiql or graphql-playground
-        'default_ide' => 'graphql-playground',
-    ],
-];
-```
-
-You can also disable this feature by setting the configuration value to `false`.
-
-### Symfony config to disable default IDE
+### Symfony config to disable the default IDE
 
 ```yaml
 # api/config/packages/api_platform.yaml
@@ -1344,14 +1286,20 @@ instead of the dot (`.`) syntax, e.g.:
 // api/src/Entity/Offer.php
 namespace App\Entity;
 
-use ApiPlatform\Metadata\ApiFilter;
+use ApiPlatform\Doctrine\Orm\Filter\ExactFilter;
+use ApiPlatform\Doctrine\Orm\Filter\SortFilter;
 use ApiPlatform\Metadata\ApiResource;
-use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
+use ApiPlatform\Metadata\QueryParameter;
 
-#[ApiResource]
-#[ApiFilter(OrderFilter::class, properties: ['product.releaseDate'])]
-#[ApiFilter(SearchFilter::class, properties: ['product.color' => 'exact'])]
+#[ApiResource(
+    parameters: [
+        'product_releaseDate' => new QueryParameter(
+            filter: new SortFilter(),
+            property: 'product.releaseDate'
+        ),
+        'product_color' => new QueryParameter(filter: new ExactFilter(), property: 'product.color'),
+    ]
+)]
 class Offer
 {
     // ...
@@ -1381,7 +1329,7 @@ Or order your results like:
 
 ```graphql
 {
-    offers(order: [{ product_releaseDate: "DESC" }]) {
+    offers(product_releaseDate: "DESC") {
         edges {
             node {
                 id
@@ -1468,8 +1416,17 @@ To get the next page, you would add the `endCursor` from the current page as the
 
 ```graphql
 {
-  offers(first: 10, after: "endCursor") {
-  }
+    offers(first: 10, after: "endCursor") {
+        pageInfo {
+            endCursor
+            hasNextPage
+        }
+        edges {
+            node {
+                id
+            }
+        }
+    }
 }
 ```
 
@@ -1478,8 +1435,17 @@ parameter.
 
 ```graphql
 {
-  offers(last: 10, before: "startCursor") {
-  }
+    offers(last: 10, before: "startCursor") {
+        pageInfo {
+            startCursor
+            hasPreviousPage
+        }
+        edges {
+            node {
+                id
+            }
+        }
+    }
 }
 ```
 
@@ -2625,12 +2591,15 @@ For instance, your resource can have properties in camelCase:
 // api/src/Entity/Book.php
 namespace App\Entity;
 
+use ApiPlatform\Doctrine\Orm\Filter\PartialSearchFilter;
 use ApiPlatform\Metadata\ApiResource;
-use ApiPlatform\Metadata\ApiFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
+use ApiPlatform\Metadata\QueryParameter;
 
-#[ApiResource]
-#[ApiFilter(SearchFilter::class, properties: ['publicationDate' => 'partial'])]
+#[ApiResource(
+    parameters: [
+        'publicationDate' => new QueryParameter(filter: new PartialSearchFilter()),
+    ]
+)]
 class Book
 {
     // ...
@@ -2641,7 +2610,7 @@ class Book
 }
 ```
 
-By default, with the search filter, the query to retrieve a collection will be:
+By default, with the partial search filter, the query to retrieve a collection will be:
 
 ```graphql
 {
@@ -2674,6 +2643,9 @@ But if you use the `CamelCaseToSnakeCaseNameConverter`, it will be:
 If you use snake_case, you can wonder how to make the difference between an underscore and the
 separator of the nested fields in the filter names, by default an underscore too.
 
+API Platform builds the GraphQL argument name from the parameter key. It replaces the dot in that
+key with the nesting separator.
+
 For instance if you have this resource:
 
 ```php
@@ -2681,12 +2653,18 @@ For instance if you have this resource:
 // api/src/Entity/Book.php
 namespace App\Entity;
 
+use ApiPlatform\Doctrine\Orm\Filter\ExactFilter;
 use ApiPlatform\Metadata\ApiResource;
-use ApiPlatform\Metadata\ApiFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
+use ApiPlatform\Metadata\QueryParameter;
 
-#[ApiResource]
-#[ApiFilter(SearchFilter::class, properties: ['relatedBooks.title' => 'exact'])]
+#[ApiResource(
+    parameters: [
+        'related_books.title' => new QueryParameter(
+            filter: new ExactFilter(),
+            property: 'relatedBooks.title'
+        ),
+    ]
+)]
 class Book
 {
     // ...
@@ -2700,7 +2678,7 @@ class Book
 }
 ```
 
-You would need to use the search filter like this:
+You would then query the filter like this:
 
 ```graphql
 {
@@ -2902,6 +2880,44 @@ Your custom type is now registered and is available in the `TypesContainer`.
 To use it please [modify the extracted types](#modify-the-extracted-types) or use it directly in
 [custom queries](#custom-queries) or [custom mutations](#custom-mutations).
 
+## Arrays of Scalars
+
+Since API Platform 5.1, a property typed as a list of `bool`, `int`, `float` or `string` is exposed
+as a GraphQL list of the matching scalar, instead of the `Iterable` scalar:
+
+```php
+<?php
+// api/src/ApiResource/Book.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource]
+class Book
+{
+    /** @var list<string> */
+    public array $tags = [];
+
+    /** @var list<int> */
+    public array $ratings = [];
+}
+```
+
+The `tags` and `ratings` fields are respectively typed `[String]` and `[Int]` in the schema.
+
+| PHP type                                                                      | GraphQL type |
+| ----------------------------------------------------------------------------- | ------------ |
+| `list<bool>`, `bool[]`, `array<int, bool>`, `iterable<bool>`                  | `[Boolean]`  |
+| `list<int>`, `int[]`, `array<int, int>`, `iterable<int>`                      | `[Int]`      |
+| `list<float>`, `float[]`, `array<int, float>`, `iterable<float>`              | `[Float]`    |
+| `list<string>`, `string[]`, `array<int, string>`, `iterable<string>`          | `[String]`   |
+| `array<string, string>` (dictionaries), `mixed`, unions, lists of other types | `Iterable`   |
+
+The elements are nullable: the type is `[String]`, not `[String!]`.
+
+> [!WARNING] This changes the schema type of existing scalar array fields. A client that declares an
+> `Iterable` variable to send such a field must declare a list of the matching scalar instead.
+
 ## Modify the Extracted Types
 
 The GraphQL schema and its types are extracted from your resources. In some cases, you would want to
@@ -2951,14 +2967,13 @@ use ApiPlatform\GraphQl\Type\TypeConverterInterface;
 use ApiPlatform\Metadata\GraphQl\Operation;
 use App\Entity\Book;
 use GraphQL\Type\Definition\Type as GraphQLType;
-use Symfony\Component\PropertyInfo\Type;
+use Symfony\Component\TypeInfo\Type;
 
 final class TypeConverter implements TypeConverterInterface
 {
-
     public function __construct(private readonly TypeConverterInterface $defaultTypeConverter) {}
 
-    public function convertType(Type $type, bool $input, Operation $rootOperation, string $resourceClass, string $rootResource, ?string $property, int $depth)
+    public function convertPhpType(Type $type, bool $input, Operation $rootOperation, string $resourceClass, string $rootResource, ?string $property, int $depth): GraphQLType|string|null
     {
         if ('publicationDate' === $property
             && Book::class === $rootResource
@@ -2966,7 +2981,7 @@ final class TypeConverter implements TypeConverterInterface
             return 'DateTime';
         }
 
-        return $this->defaultTypeConverter->convertType($type, $input, $rootOperation, $resourceClass, $rootResource, $property, $depth);
+        return $this->defaultTypeConverter->convertPhpType($type, $input, $rootOperation, $resourceClass, $rootResource, $property, $depth);
     }
 
     public function resolveType(string $type): ?GraphQLType
@@ -2982,9 +2997,7 @@ You can even apply this logic for a kind of property. Replace the previous condi
 like this:
 
 ```php
-if (Type::BUILTIN_TYPE_OBJECT === $type->getBuiltinType()
-    && is_a($type->getClassName(), \DateTimeInterface::class, true)
-) {
+if ($type->isIdentifiedBy(\DateTimeInterface::class)) {
     return 'DateTime';
 }
 ```
@@ -3209,7 +3222,7 @@ For handling the upload of multiple files, iterate over `$context['args']['input
 In the constructor of the `MediaObjectNormalizer`, the injected Normalizer must be replaced with the
 one from the `api_platform.graphql.normalizer.item` from GraphQL:
 
-````php
+```php
 <?php
 // api/src/Serializer/MediaObjectNormalizer.php
 
@@ -3226,22 +3239,24 @@ final readonly class MediaObjectNormalizer
 
     // ...
 }
+```
 
 ### Using the `createMediaObject` Mutation
 
 Following the specification, the upload must be done with a `multipart/form-data` content type.
 
-You need to enable it in the [allowed formats of API Platform](content-negotiation.md#configuring-formats-globally):
+You need to enable it in the
+[allowed formats of API Platform](content-negotiation.md#configuring-formats-globally):
 
 #### Modifying allowed formats with Symfony
 
 ```yaml
 # api/config/packages/api_platform.yaml
 api_platform:
-  formats:
-    # ...
-    multipart: ['multipart/form-data']
-````
+    formats:
+        # ...
+        multipart: ["multipart/form-data"]
+```
 
 #### Modifying allowed formats with Laravel
 

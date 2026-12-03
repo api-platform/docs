@@ -62,45 +62,15 @@ Just like other Symfony and API Platform components, the Serializer component ca
 using attributes, XML or YAML. Since attributes are easy to understand, we will use them in the
 following examples.
 
-> [!NOTE] If you are not using the API Platform distribution, you need to enable annotation support
-> in the serializer configuration as outlined below, depending on your Symfony version.
-
-#### Configuration for Symfony `<= 6.4`
-
-##### General Case
+> [!NOTE] If you are not using the API Platform Symfony variant, you need to enable attribute
+> support in the serializer configuration as outlined below.
 
 Add the following configuration to your `framework.yaml` file:
 
 ```yaml
 # api/config/packages/framework.yaml
 framework:
-    serializer: { enable_annotations: true }
-```
-
-##### Using Symfony Flex
-
-If you use [Symfony Flex](https://github.com/symfony/flex) and Symfony `<= 6.4`, simply run the
-following command:
-
-```console
-composer req doctrine/annotations
-```
-
-You're all set!
-
-#### Configuration for Symfony `>= 7.0`
-
-If you are using Symfony >= 7.0,
-[annotations have been replaced by attributes](https://www.doctrine-project.org/2022/11/04/annotations-to-attributes.html).
-
-Update your configuration as follows:
-
-```diff
-# api/config/packages/framework.yaml
-
-framework:
--  serializer: { enable_annotations: true }
-+  serializer: { enable_attributes: true }
+    serializer: { enable_attributes: true }
 ```
 
 #### Additional Syntax Configuration for All Versions
@@ -308,22 +278,22 @@ class Book
 # api/config/api_platform/resources/Book.yaml
 App\ApiResource\Book:
     normalizationContext:
-        groups: ['get']
+        groups: ["get"]
     operations:
         ApiPlatform\Metadata\Get: ~
         ApiPlatform\Metadata\Get: ~
         ApiPlatform\Metadata\Patch:
             normalizationContext:
-                groups: ['patch']
+                groups: ["patch"]
 
 # The YAML syntax is only supported for Symfony
 # api/config/serializer/Book.yaml
 App\ApiResource\Book:
     attributes:
         name:
-            groups: ['get', 'patch']
+            groups: ["get", "patch"]
         author:
-            groups: ['get']
+            groups: ["get"]
 ```
 
 ```xml
@@ -401,7 +371,7 @@ requests.
 
 **Note:** We strongly recommend using [Vulcain](https://vulcain.rocks) instead of this feature.
 Vulcain allows creating faster (better hit rate) and better designed APIs than relying on compound
-documents, and is supported out of the box in the API Platform distribution.
+documents, and is supported out of the box in the API Platform Symfony variant.
 
 ### Normalization
 
@@ -452,16 +422,16 @@ class Book
 # api/config/api_platform/resources/Book.yaml
 App\ApiResource\Book:
     normalizationContext:
-        groups: ['book']
+        groups: ["book"]
 
 # The YAML syntax is only supported for Symfony
 # api/config/serializer/Book.yaml
 App\ApiResource\Book:
     attributes:
         name:
-            groups: ['book']
+            groups: ["book"]
         author:
-            groups: ['book']
+            groups: ["book"]
 ```
 
 </code-selector>
@@ -562,6 +532,56 @@ The following rules apply when denormalizing embedded relations:
 
 You can specify as many embedded relation levels as you want.
 
+### Merging Maps on PATCH
+
+Since API Platform 5.1, a `PATCH` request can deep-merge string-keyed maps as
+[RFC 7396 (JSON Merge Patch)](https://datatracker.ietf.org/doc/html/rfc7396) describes. A property
+typed `array<string, mixed>` is serialized as a JSON object. By default, a `PATCH` replaces it
+wholesale, and a `null` member is stored as a value.
+
+Set the `api_merge_patch_maps` denormalization context option to merge the map instead:
+
+- members present in the request are merged recursively into the current map;
+- a member set to `null` removes the key;
+- lists are replaced, not merged;
+- validation runs on the merged value.
+
+```php
+<?php
+// api/src/ApiResource/Settings.php with Symfony or app/ApiResource/Settings.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Patch;
+
+#[ApiResource(operations: [
+    new Patch(denormalizationContext: ['api_merge_patch_maps' => true]),
+])]
+class Settings
+{
+    /**
+     * @var array<string, mixed>
+     */
+    public array $settings = [];
+}
+```
+
+With the stored value `{"a": 1, "b": 2, "c": {"e": 2}}`, this request:
+
+```http
+PATCH /settings/1
+Content-Type: application/merge-patch+json
+
+{"settings": {"b": null, "c": {"d": 1}}}
+```
+
+results in `{"a": 1, "c": {"e": 2, "d": 1}}`.
+
+The option is off by default because it changes the behavior of existing clients. It applies to
+every `PATCH` operation that sets it, whatever the format. It is planned to become the default in
+API Platform 6.0 ([api-platform/core#8931](https://github.com/api-platform/core/issues/8931)). Set
+it to `false` explicitly to keep the current behavior.
+
 ### Force IRI with relations of the same type (parent/childs relations)
 
 It is a common problem to have entities that reference other entities of the same type:
@@ -597,18 +617,18 @@ class Person
 # api/config/api_platform/resources/Person.yaml
 App\ApiResource\Person:
     normalizationContext:
-        groups: ['person']
+        groups: ["person"]
     denormalizationContext:
-        groups: ['person']
+        groups: ["person"]
 
 # The YAML syntax is only supported for Symfony
 # api/config/serializer/Person.yaml
 App\ApiResource\Person:
     attributes:
         name:
-            groups: ['person']
+            groups: ["person"]
         parent:
-            groups: ['person']
+            groups: ["person"]
 ```
 
 </code-selector>
@@ -675,6 +695,110 @@ App\ApiResource\Person:
 
 </code-selector>
 
+### Doctrine Inheritance Relations
+
+Whether a relation is embedded or serialized as an IRI is decided by checking the serialization
+groups declared on the properties of the **related resource class**. When that related class is the
+parent of a Doctrine inheritance hierarchy, a group declared only on a discriminator subclass used
+to be invisible to this check: the relation was always serialized as an IRI, even though the
+concrete object returned at runtime did have a matching property.
+
+Since API Platform 5.0, API Platform also checks the discriminator map for Doctrine ORM `JOINED` and
+`SINGLE_TABLE` inheritance and MongoDB ODM `SINGLE_COLLECTION` inheritance. If any subclass listed
+in the map declares a property in a group that matches the current normalization or denormalization
+context, the relation is embedded as if that group had been declared directly on the parent class.
+
+```php
+<?php
+// api/src/Entity/BarJoined.php
+namespace App\Entity;
+
+use ApiPlatform\Metadata\ApiResource;
+use Doctrine\ORM\Mapping as ORM;
+
+#[ApiResource]
+#[ORM\Entity]
+#[ORM\InheritanceType('JOINED')]
+#[ORM\DiscriminatorColumn(name: 'discr', type: 'string')]
+#[ORM\DiscriminatorMap(['a' => BarJoinedA::class, 'b' => BarJoinedB::class])]
+abstract class BarJoined
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    // ...
+}
+```
+
+```php
+<?php
+// api/src/Entity/BarJoinedA.php
+namespace App\Entity;
+
+use ApiPlatform\Metadata\ApiResource;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Serializer\Attribute\Groups;
+
+#[ApiResource]
+#[ORM\Entity]
+class BarJoinedA extends BarJoined
+{
+    #[ORM\Column]
+    #[Groups(['foo'])]
+    private ?string $y = null;
+
+    // ...
+}
+```
+
+```php
+<?php
+// api/src/Entity/Foo.php
+namespace App\Entity;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Serializer\Attribute\Groups;
+
+#[ApiResource(operations: [new Get(normalizationContext: ['groups' => ['foo']])])]
+#[ORM\Entity]
+class Foo
+{
+    #[ORM\ManyToOne(targetEntity: BarJoined::class)]
+    #[Groups(['foo'])]
+    private ?BarJoined $barJoined = null;
+
+    // ...
+}
+```
+
+`Foo::$barJoined` has the `foo` group, but `BarJoined` (the abstract parent) has no property in that
+group; only its subclass `BarJoinedA` does. Before 5.0, `GET /foos/1` always returned `barJoined` as
+an IRI. Since 5.0, because `BarJoinedA::$y` is in the `foo` group and `BarJoinedA` is part of
+`BarJoined`'s discriminator map, the relation is now embedded:
+
+```json
+{
+    "@id": "/foos/1",
+    "barJoined": {
+        "@type": "BarJoinedA",
+        "y": "y_value"
+    }
+}
+```
+
+This is a behavior change for existing APIs using these Doctrine ORM or MongoDB ODM inheritance
+strategies when a discriminator subclass declares a group also used for normalization or
+denormalization elsewhere: relations that used to serialize as an IRI may now be embedded after
+upgrading to 5.0. The new logic only fills in a link status that is not already decided; it never
+overrides an explicit choice. To keep the pre-5.0 IRI-only behavior, force it explicitly as
+described in
+[Force IRI with relations of the same type](#force-iri-with-relations-of-the-same-type-parentchilds-relations)
+above, for example `#[ApiProperty(readableLink: false, writableLink: false)]` on `Foo::$barJoined`.
+
 ### Plain Identifiers for Symfony
 
 Instead of sending an IRI to set a relation, you may want to send a plain identifier. To do so, you
@@ -719,9 +843,7 @@ class PlainIdentifierDenormalizer implements DenormalizerInterface, Denormalizer
     public function getSupportedTypes(?string $format): array
     {
         return [
-            'object' => null,
-            '*' => false,
-            Dummy::class => true
+            Dummy::class => false,
         ];
     }
 }
@@ -872,18 +994,18 @@ App\Entity\Greeting:
     operations:
         ApiPlatform\Metadata\GetCollection:
             normalizationContext:
-                groups: 'greeting:collection:get'
+                groups: "greeting:collection:get"
 
 # The YAML syntax is only supported for Symfony
 # api/config/serializer/Greeting.yaml
 App\Entity\Greeting:
     attributes:
         id:
-            groups: 'greeting:collection:get'
+            groups: "greeting:collection:get"
         name:
-            groups: 'greeting:collection:get'
+            groups: "greeting:collection:get"
         sum:
-            groups: 'greeting:collection:get'
+            groups: "greeting:collection:get"
 ```
 
 </code-selector>
@@ -934,18 +1056,18 @@ class Book
 # api/config/api_platform/resources/Book.yaml
 App\ApiResource\Book:
     normalizationContext:
-        groups: ['book:output']
+        groups: ["book:output"]
     denormalizationContext:
-        groups: ['book:input']
+        groups: ["book:input"]
 
 # The YAML syntax is only supported for Symfony
 # api/config/serializer/Book.yaml
 App\ApiResource\Book:
     attributes:
         active:
-            groups: ['book:output', 'admin:input']
+            groups: ["book:output", "admin:input"]
         name:
-            groups: ['book:output', 'book:input']
+            groups: ["book:output", "book:input"]
 ```
 
 </code-selector>

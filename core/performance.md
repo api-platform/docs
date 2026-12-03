@@ -23,12 +23,20 @@ proxy’s cache. This ensures that the content served will always be fresh becau
 in real time. Support for most specific cases such as the invalidation of collections when a
 document is added or removed or for relationships and inverse relations is built-in.
 
+The purge listener is registered automatically for Doctrine ORM. Since API Platform 5.1, when
+`doctrine_mongodb_odm` is enabled, a MongoDB ODM listener
+(`api_platform.doctrine_mongodb.odm.listener.http_cache.purge`, tagged
+`doctrine_mongodb.odm.event_listener`) is registered as well. It purges the collection and item IRIs
+of inserted, updated, upserted, and deleted documents, along with their referenced documents
+(previous and current values, and members removed from reference collections). Inserts purge the
+collection IRI only.
+
 ### Integrations
 
 #### Built-in Caddy HTTP Cache
 
-The API Platform distribution relies on the [Caddy web server](https://caddyserver.com) which
-provides an official HTTP cache module called
+The Docker setup of the API Platform Symfony variant relies on the
+[Caddy web server](https://caddyserver.com) which provides an official HTTP cache module called
 [cache-handler](https://github.com/caddyserver/cache-handler), that is based on
 [Souin](https://github.com/darkweak/souin).
 
@@ -145,13 +153,16 @@ api_platform:
     http_cache:
         invalidation:
             enabled: true
-            varnish_urls: ["%env(VARNISH_URL)%"]
+            urls: ["%env(VARNISH_URL)%"]
     defaults:
         cache_headers:
             max_age: 0
             shared_max_age: 3600
             vary: ["Content-Type", "Authorization", "Origin"]
 ```
+
+To target a specific HTTP client instead of a plain URL, use `scoped_clients`. It accepts the
+service names of pre-configured HTTP clients.
 
 ##### Varnish cache invalidation system using Laravel
 
@@ -165,7 +176,7 @@ return [
     'http_cache' => [
         'invalidation' => [
             'enabled' => true,
-            'varnish_urls' => ['%env(VARNISH_URL)%'],
+            'urls' => ['%env(VARNISH_URL)%'],
         ]
     ],
     'defaults' => [
@@ -195,7 +206,7 @@ api_platform:
     http_cache:
         invalidation:
             enabled: true
-            varnish_urls: ["%env(VARNISH_URL)%"]
+            urls: ["%env(VARNISH_URL)%"]
             purger: "api_platform.http_cache.purger.varnish.xkey"
         public: true
     defaults:
@@ -218,7 +229,7 @@ return [
     'http_cache' => [
         'invalidation' => [
             'enabled' => true,
-            'varnish_urls' => ['%env(VARNISH_URL)%'],
+            'urls' => ['%env(VARNISH_URL)%'],
             'purger' => 'api_platform.http_cache.purger.varnish.xkey',
         ],
         'public' => true,
@@ -282,6 +293,140 @@ final class UserResourcesSubscriber implements EventSubscriberInterface
 }
 ```
 
+### Invalidating Additional Tags on Mutation
+
+Implement `ApiPlatform\HttpCache\PurgeTagProviderInterface` to add extra cache tags to invalidate
+when a resource is mutated. This is useful for any tags the built-in listener cannot resolve on its
+own: sub-resource collection IRIs (e.g. `/parents/{parentId}/children`), surrogate-key prefixes,
+class-based tags, or any custom invalidation strategy. This interface is available since API
+Platform 5.1.
+
+> [!NOTE] HTTP cache invalidation must be enabled. Providers are called by the built-in persist and
+> remove state processors (Doctrine or Eloquent), for every write handled by API Platform. Changes
+> flushed outside of an API Platform operation (for instance directly with Doctrine or Eloquent in a
+> console command or a message handler), or by a custom state processor that does not delegate to
+> the built-in ones, do not trigger them.
+
+The interface has a single method, `getTags()`. It receives the resource, the operation and the
+context:
+
+- On a delete operation (`$operation instanceof DeleteOperationInterface`), providers are called
+  before the object is removed, so its identifier is still set. Otherwise, they receive the object
+  returned by the persistence processor.
+- `$context['previous_data']` holds the API resource as it was before the request. It is an object
+  on updates and `null` on creation.
+- With `stateOptions` (`entityClass` or `documentClass`, for example with the ObjectMapper),
+  `$resource` is the entity or document while `$context['previous_data']` is the API resource. Use
+  `$operation->getClass()` to know which API resource the write is for.
+- Every provider is called for every write: return early, with an empty array, for the classes you
+  do not handle.
+
+The following provider invalidates the sub-resource collection of the previous and of the new parent
+when the parent of a child changes:
+
+```php
+<?php
+// src/HttpCache/ChildPurgeTagProvider.php
+namespace App\HttpCache;
+
+use ApiPlatform\HttpCache\PurgeTagProviderInterface;
+use ApiPlatform\Metadata\Operation;
+use App\Entity\Child;
+
+final class ChildPurgeTagProvider implements PurgeTagProviderInterface
+{
+    public function getTags(object $resource, Operation $operation, array $context = []): iterable
+    {
+        if (!$resource instanceof Child) {
+            return;
+        }
+
+        if (null !== $resource->getParent()) {
+            yield '/parents/'.$resource->getParent()->getId().'/children';
+        }
+
+        $previousResource = $context['previous_data'] ?? null;
+        if ($previousResource instanceof Child && null !== $previousResource->getParent()) {
+            yield '/parents/'.$previousResource->getParent()->getId().'/children';
+        }
+    }
+}
+```
+
+#### Symfony
+
+With
+[autowiring and autoconfiguration](https://symfony.com/doc/current/service_container/autowiring.html)
+enabled (the default), the service is automatically tagged
+`api_platform.http_cache.purge_tag_provider`. To declare the service explicitly:
+
+```yaml
+# config/services.yaml
+services:
+    App\HttpCache\ChildPurgeTagProvider:
+        tags:
+            - name: api_platform.http_cache.purge_tag_provider
+```
+
+#### Laravel
+
+Any class implementing `PurgeTagProviderInterface` placed inside your `app/` directory is
+automatically discovered and tagged with `PurgeTagProviderInterface::class` by API Platform's
+autoconfiguration, like other API Platform services. No further setup is required.
+
+### Resources Backed by Another Object
+
+Since API Platform 5.1, the built-in invalidation listener asks the
+`ApiPlatform\State\ResourceObjectResolverInterface` service which resources expose a persisted
+object. When one object backs several resources (through `stateOptions` or an ObjectMapper `#[Map]`,
+see [Using DTOs](dto.md)), the listener only knows about the Doctrine entity class, and the resolver
+turns it into the resource objects to purge.
+
+The default `api_platform.state.resource_object_resolver` service returns the object itself when it
+is a resource. Otherwise, it maps the object to each `#[Map]` target. The listener then purges the
+item and the collections of every resolved resource, including the collections that have URI
+variables (subresources).
+
+When the target resource depends on the data, decorate the resolver. The following example maps a
+`ProductEntity` to a `Bundle` or a `Product` resource, depending on the object:
+
+```php
+<?php
+// api/src/State/ProductResourceObjectResolver.php
+namespace App\State;
+
+use ApiPlatform\State\ResourceObjectResolverInterface;
+use App\ApiResource\Bundle;
+use App\ApiResource\Product;
+use App\Entity\ProductEntity;
+use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
+use Symfony\Component\ObjectMapper\ObjectMapperInterface;
+
+#[AsDecorator('api_platform.state.resource_object_resolver')]
+final readonly class ProductResourceObjectResolver implements ResourceObjectResolverInterface
+{
+    public function __construct(
+        private ResourceObjectResolverInterface $inner,
+        private ObjectMapperInterface $objectMapper,
+    ) {
+    }
+
+    public function resolve(object $data): iterable
+    {
+        if (!$data instanceof ProductEntity) {
+            return $this->inner->resolve($data);
+        }
+
+        return [$this->objectMapper->map($data, $data->isBundle ? Bundle::class : Product::class)];
+    }
+}
+```
+
+Updating a `ProductEntity` now purges `/bundles/1` (or `/products/1`) and its collection.
+
+The same resolver is available for
+[Mercure](mercure.md#publishing-updates-for-resources-backed-by-another-object).
+
 ## Setting Custom HTTP Cache Headers
 
 The `cacheHeaders` attribute can be used to set custom HTTP cache headers:
@@ -332,18 +477,18 @@ class Book
 
 Computing metadata used by the bundle is a costly operation. Fortunately, metadata can be computed
 once and then cached. API Platform internally uses a [PSR-6](https://www.php-fig.org/psr/psr-6/)
-cache. If the Symfony Cache component is available (the default in the API Platform distribution),
-it automatically enables support for the best cache adapter available.
+cache. If the Symfony Cache component is available (the default in the API Platform Symfony
+variant), it automatically enables support for the best cache adapter available.
 
 Best performance is achieved using [APCu](https://github.com/krakjoe/apcu). Be sure to have the APCu
 extension installed on your production server (this is the case by default in the Docker image
-provided by the API Platform distribution). API Platform will automatically use it.
+provided by the API Platform Symfony variant). API Platform will automatically use it.
 
 ## Using FrankenPHP's Worker Mode
 
 API response times can be significantly improved by enabling
 [FrankenPHP's worker mode](https://frankenphp.dev/docs/worker/). This feature is enabled by default
-in the production environment of the API Platform distribution.
+in the production environment of the API Platform Symfony variant.
 
 ## Doctrine Queries and Index
 
@@ -537,6 +682,130 @@ api_platform:
 ```
 
 More details are available on the [pagination documentation](pagination.md#partial-pagination).
+
+## JSON Streaming
+
+Available since API Platform 4.2.
+
+By default, API Platform builds the whole serialized representation of a response in memory (using
+the Symfony Serializer) before sending it. For large payloads this is costly both in memory and in
+time to first byte.
+
+API Platform can instead use the
+[Symfony JsonStreamer](https://symfony.com/doc/current/components/json_streamer.html) component to
+stream the response. JsonStreamer generates optimized, ahead-of-time-compiled encoders from the
+typed properties of your resources and writes the JSON directly to a `StreamedResponse`, without
+holding the full output in memory.
+
+This is an opt-in optimization. JsonStreamer is an experimental Symfony component and requires
+**Symfony 7.4 or higher**.
+
+### Installing the Component
+
+```console
+composer require symfony/json-streamer
+```
+
+Once installed, the streaming integration is enabled automatically (the `enable_json_streamer`
+configuration option defaults to `true` when the component is available). You can toggle it
+explicitly:
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    enable_json_streamer: true
+```
+
+### Enabling Streaming on a Resource or Operation
+
+Streaming is opt-in per resource or per operation through the `jsonStream` attribute. Set it on the
+`#[ApiResource]` attribute to enable it for every operation:
+
+```php
+<?php
+// api/src/ApiResource/Book.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource(jsonStream: true)]
+class Book
+{
+    public string $title;
+    public string $author;
+
+    // ...
+}
+```
+
+Or enable it for a single operation only:
+
+```php
+<?php
+// api/src/ApiResource/Book.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+
+#[ApiResource]
+#[GetCollection(jsonStream: true)]
+class Book
+{
+    // ...
+}
+```
+
+Streaming applies to the `json` and `jsonld` formats. When a request asks for another format, or
+when `jsonStream` is not enabled, API Platform falls back to the regular Serializer-based response.
+
+> **Note:** JsonStreamer only serializes **public properties**, and it relies on their type
+> declarations to build its encoders. Make sure every serialized property is public and typed;
+> values exposed only through getters or non-public properties will not be streamed.
+
+## HEAD Request Optimization
+
+Available since API Platform 4.4.
+
+On `HEAD` requests, API Platform no longer builds the response body: the collection is never
+iterated (no row is fetched from the database) and serialization is skipped entirely. This
+optimization is **enabled by default** and reduces the cost of `HEAD` requests, especially on large
+collections.
+
+Compared to the previous behavior, where a `HEAD` request was processed identically to its `GET`
+counterpart, this introduces two observable changes:
+
+- The `Content-Length` header is no longer set on `HEAD` responses (this is permitted by
+  [RFC 9110 §9.3.2](https://www.rfc-editor.org/rfc/rfc9110#section-9.3.2)).
+- Cache-Tags and `xkey` headers used by the
+  [HTTP cache invalidation system](#enabling-the-built-in-http-cache-invalidation-system) are no
+  longer emitted on `HEAD` responses. Previously, a `HEAD` response carried the same tags as its
+  `GET` counterpart and could be purged by tag; it now expires by TTL only.
+
+> **Note:** Independently of this optimization, the `Allow` header no longer advertises `HEAD` for
+> resources that have no `GET` operation, since `HEAD` is defined as `GET` without a response body.
+
+If you rely on the previous behavior, for example if a caching layer purges `HEAD` responses by
+Cache-Tag, disable the optimization to process `HEAD` identically to `GET`:
+
+### Disabling the Optimization using Symfony
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    enable_head_request_optimization: false # process HEAD identically to GET
+```
+
+### Disabling the Optimization using Laravel
+
+```php
+<?php
+// config/api-platform.php
+return [
+    // ...
+    'enable_head_request_optimization' => false, // process HEAD identically to GET
+];
+```
 
 ## Profiling with Blackfire.io
 

@@ -1,8 +1,8 @@
 # Handling File Upload with Symfony
 
 As common a problem as it may seem, handling file upload requires a custom implementation in your
-app. This page will guide you in handling file upload in your API, with the help
-of[VichUploaderBundle](https://github.com/dustin10/VichUploaderBundle). It is recommended you
+app. This page will guide you in handling file upload in your API, with the help of
+[VichUploaderBundle](https://github.com/dustin10/VichUploaderBundle). It is recommended you
 [read the documentation of VichUploaderBundle](https://github.com/dustin10/VichUploaderBundle/blob/master/docs/index.md)
 before proceeding. It will help you get a grasp on how the bundle works, and why we use it.
 
@@ -360,7 +360,8 @@ Voilà! You can now send files to your API, and link them to any other resource 
 
 ### Testing
 
-To test your upload with `ApiTestCase`, you can write a method as below:
+To test your upload with `ApiTestCase`, see [Testing the API with Symfony](testing.md) to install
+the test helpers, then write a method as below:
 
 ```php
 <?php
@@ -368,7 +369,7 @@ To test your upload with `ApiTestCase`, you can write a method as below:
 
 namespace App\Tests;
 
-use ApiPlatform\Symfony\Bundle\Test\ApiTestCase;
+use ApiPlatform\Test\ApiTestCase;
 use App\Entity\MediaObject;
 use Hautelook\AliceBundle\PhpUnit\RefreshDatabaseTrait;
 use Symfony\Component\HttpFoundation\File\UploadedFile;

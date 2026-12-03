@@ -6,13 +6,15 @@ API Platform natively supports the [OpenAPI](https://www.openapis.org/) API spec
 
 <p align="center" class="symfonycasts"><a href="https://symfonycasts.com/screencast/api-platform/open-api-spec?cid=apip"><img src="../symfony/images/symfonycasts-player.png" alt="OpenAPI screencast"><br>Watch the OpenAPI screencast</a></p>
 
-The specification of the API is available at the `/docs.jsonopenapi` path. By default, OpenAPI v3 is
-used. You can also get an OpenAPI v3-compliant version thanks to the `spec_version` query parameter:
-`/docs.jsonopenapi?spec_version=3`
+The specification of the API is available at the `/docs.jsonopenapi` path. Generated documents
+currently target OpenAPI v3.2.0 (`ApiPlatform\OpenApi\OpenApi::VERSION`). If a tool you use does not
+yet support v3.2.0, you can ask for the legacy v3.0.0 format instead thanks to the `spec_version`
+query parameter: `/docs.jsonopenapi?spec_version=3.0.0`
 
-It also integrates a customized version of [Swagger UI](https://swagger.io/swagger-ui/) and
-[ReDoc](https://rebilly.github.io/ReDoc/), some nice tools to display the API documentation in a
-user friendly way.
+It also integrates a customized version of [Swagger UI](https://swagger.io/swagger-ui/),
+[ReDoc](https://rebilly.github.io/ReDoc/) and
+[Scalar API Reference](https://github.com/scalar/scalar), some nice tools to display the API
+documentation in a user friendly way.
 
 ## Using the OpenAPI Command
 
@@ -36,17 +38,18 @@ Create a file containing the specification:
 bin/console api:openapi:export --output=swagger_docs.json
 ```
 
-If you want to use the old OpenAPI v2 (Swagger) JSON format, use:
-
-```console
-bin/console api:swagger:export
-```
-
-It is also possible to use OpenAPI v3.0.0 format:
+By default, `api:openapi:export` generates a document following the current OpenAPI version,
+`3.2.0`. It is also possible to use the legacy OpenAPI v3.0.0 format:
 
 ```console
 bin/console api:openapi:export --spec-version=3.0.0
 ```
+
+> [!NOTE] This `--spec-version` option (and the `spec_version` query parameter documented above)
+> only switches between the OpenAPI v3.0.0 and v3.2.0 document formats. Do not confuse it with the
+> `api_platform.swagger.versions` configuration option: that array (`[3]` by default, and emptied
+> automatically when `enable_swagger` is set to `false`) tracks which major OpenAPI versions are
+> exposed at all, it does not select between the v3.0.0 and v3.2.0 document formats.
 
 ## Create several versions of a specification
 
@@ -417,6 +420,45 @@ resources:
 Note: as your route is not exposed, you may want to return a HTTP 404 if it's called. Prefer using
 the `NotExposedAction` controller instead.
 
+## Documenting Operations That Share a Route
+
+Several operations can point to the same Symfony route with the `routeName` option, for example to
+serve them with a single controller. By default, OpenAPI documents all of them under the path of
+that route.
+
+Since API Platform 5.1, set the `openapi_use_uri_template` extra property to document an operation
+under its own `uriTemplate` instead. Both operations below keep the `/shared/{kind}` route, and
+appear under `/shared/a` and `/shared/b` in the OpenAPI document:
+
+```php
+<?php
+// api/src/ApiResource/Shared.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+
+#[ApiResource(operations: [
+    new Get(
+        uriTemplate: '/shared/a',
+        routeName: 'shared_route',
+        extraProperties: ['openapi_use_uri_template' => true],
+    ),
+    new Get(
+        uriTemplate: '/shared/b',
+        routeName: 'shared_route',
+        extraProperties: ['openapi_use_uri_template' => true],
+    ),
+])]
+class Shared
+{
+    // ...
+}
+```
+
+The property only applies to operations that declare a `uriTemplate` and a `routeName`. The route
+itself is not changed.
+
 ## Changing the Name of a Definition
 
 API Platform generates a definition name based on the serializer `groups` defined in the
@@ -608,9 +650,102 @@ resources:
 
 ![Impact on Swagger UI](../symfony/images/swagger-ui-2.png)
 
-## Disabling Swagger UI or ReDoc
+## Declaring Tags on an Operation
 
-### Disabling Swagger UI or ReDoc with Symfony
+By default, API Platform tags each operation with the short name of its resource, and lists these
+tags in the `tags` property of the document. Use the `tags` option of an OpenAPI operation to tag it
+differently.
+
+Since API Platform 5.1, the option accepts `Tag` objects in addition to strings. A `Tag` adds a
+description to the document's global `tags` list, next to the tag name set on the operation:
+
+```php
+<?php
+// api/src/ApiResource/Candidate.php with Symfony or app/ApiResource/Candidate.php with Laravel
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\OpenApi\Model\Operation;
+use ApiPlatform\OpenApi\Model\Tag;
+
+#[ApiResource(operations: [
+    new Get(openapi: new Operation(tags: [new Tag(name: 'Recruitment', description: 'Hiring workflow')])),
+    new GetCollection(openapi: new Operation(tags: ['Public', new Tag(name: 'Recruitment')])),
+])]
+class Candidate
+{
+    // ...
+}
+```
+
+Strings and `Tag` objects can be mixed. The first declaration of a given tag name wins, and
+overrides the tag API Platform generates from the resource short name. When you configure the `tags`
+option under `api_platform.openapi` (`api-platform.openapi.tags` with Laravel), the configured list
+stays authoritative: tags declared on operations whose name it doesn't contain are appended.
+
+> [!NOTE] `Tag` objects are only supported in PHP attributes, not in YAML or XML configuration.
+
+## Choosing Between Swagger UI, ReDoc and Scalar
+
+When the HTML format is served, API Platform can render three different documentation UIs:
+[Swagger UI](https://swagger.io/swagger-ui/), [ReDoc](https://rebilly.github.io/ReDoc/) and
+[Scalar API Reference](https://github.com/scalar/scalar). All three are backed by the same
+documentation route (`/docs` by default) and the same generated OpenAPI document; which one is
+rendered is chosen with the `ui` query parameter, for instance:
+
+`/docs?ui=scalar`
+
+Swagger UI is the default when no `ui` parameter is given. If it is disabled and ReDoc is also
+disabled while Scalar remains enabled, Scalar becomes the default UI instead. Every UI's page prints
+an "Other API docs" footer linking to the other enabled UIs.
+
+> [!NOTE] The value expected by `ui` for ReDoc differs between stacks: `ui=re_doc` on Symfony,
+> `ui=redoc` on Laravel. `ui=scalar` is the same on both.
+
+Like Swagger UI and ReDoc, Scalar is enabled by default (when `symfony/twig-bundle` is installed, on
+Symfony); see [Disabling Swagger UI, ReDoc or Scalar](#disabling-swagger-ui-redoc-or-scalar) below
+to turn it off.
+
+### Configuring Scalar API Reference
+
+API Platform builds the object passed to `Scalar.createApiReference()` from the generated OpenAPI
+document (`content`) and a default `theme` of `default`. Any key you pass through
+`scalar_extra_configuration` is merged on top of it and forwarded as-is, so it accepts any option
+supported by [Scalar API Reference](https://github.com/scalar/scalar), such as `theme` or
+`darkMode`.
+
+With Symfony:
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    swagger:
+        scalar_extra_configuration:
+            theme: "purple"
+            darkMode: true
+```
+
+With Laravel:
+
+```php
+<?php
+// config/api-platform.php
+return [
+    // ...
+    'scalar' => [
+        'extra_configuration' => [
+            'theme' => 'purple',
+            'darkMode' => true,
+        ],
+    ],
+];
+```
+
+## Disabling Swagger UI, ReDoc or Scalar
+
+### Disabling Swagger UI, ReDoc or Scalar with Symfony
 
 To disable Swagger UI (ReDoc will be shown by default):
 
@@ -630,7 +765,16 @@ api_platform:
     enable_re_doc: false
 ```
 
-### Disabling Swagger UI or ReDoc with Laravel
+To disable Scalar:
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    # ...
+    enable_scalar: false
+```
+
+### Disabling Swagger UI, ReDoc or Scalar with Laravel
 
 To disable Swagger UI (ReDoc will be shown by default):
 
@@ -651,6 +795,19 @@ To disable ReDoc:
 return [
     // ....
     'enable_re_doc' => false,
+];
+```
+
+To disable Scalar:
+
+```php
+<?php
+// config/api-platform.php
+return [
+    // ...
+    'scalar' => [
+        'enabled' => false,
+    ],
 ];
 ```
 
@@ -693,7 +850,10 @@ Change `/api_documentation` to the URI you wish Swagger UI to be accessible on.
 
 ### Disabling Swagger UI at the API Location
 
-To disable the Swagger UI at the API location, disable both Swagger UI and ReDoc.
+To disable all HTML documentation at the API location, disable Swagger UI, ReDoc and Scalar. Note
+that disabling only Swagger UI and ReDoc leaves Scalar enabled, and it will be shown instead (see
+[Choosing Between Swagger UI, ReDoc and Scalar](#choosing-between-swagger-ui-redoc-and-scalar)
+above).
 
 With Symfony use:
 
@@ -703,6 +863,7 @@ api_platform:
     # ...
     enable_swagger_ui: false
     enable_re_doc: false
+    enable_scalar: false
 ```
 
 Or with Laravel use:
@@ -714,6 +875,9 @@ return [
     // ....
     'enable_swagger_ui' => false,
     'enable_re_doc' => false,
+    'scalar' => [
+        'enabled' => false,
+    ],
 ];
 ```
 
@@ -923,6 +1087,75 @@ return [
 > [!NOTE] If you're using an OpenID Connect server (such as Keycloak or Auth0), the `openid` scope
 > **must** be set according to the
 > [OpenID Connect specification](https://openid.net/specs/openid-connect-core-1_0.html).
+
+## Sending Credentials with Swagger UI Requests
+
+When your API is deployed behind a proxy that uses cookie-based authentication (e.g. Cloudflare
+Access), Swagger UI's requests may be rejected because the authentication cookie is not forwarded by
+default. Enabling `withCredentials` adds a `requestInterceptor` to SwaggerUIBundle that sets
+`credentials: 'include'` on every outgoing request, ensuring cookies are sent alongside token and
+CORS requests.
+
+### Sending Credentials with Swagger UI Requests using Symfony
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    swagger:
+        with_credentials: true
+```
+
+### Sending Credentials with Swagger UI Requests using Laravel
+
+```php
+<?php
+// config/api-platform.php
+return [
+    // ...
+    'swagger_ui' => [
+        'with_credentials' => true,
+    ],
+];
+```
+
+## Serving Swagger UI Under a Content Security Policy
+
+> [!NOTE] This feature is only available with Symfony. You're welcome to contribute the Laravel
+> implementation [on GitHub](https://github.com/api-platform/core).
+
+Swagger UI renders its data and loads its scripts through several inline and external `<script>`
+tags. A strict
+[Content-Security-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy)
+that forbids `unsafe-inline` blocks every one of them, unless each tag carries the `nonce` your
+policy expects. API Platform doesn't generate or manage that nonce itself: it looks it up and, when
+found, adds the matching `nonce` attribute to every `<script>` tag it renders.
+
+The nonce is resolved in this order:
+
+1. The `_csp_nonce` request attribute. Set it yourself (typically from a request listener that also
+   builds your `Content-Security-Policy` header), and API Platform reuses it as-is.
+2. A Twig `csp_nonce()` function, if one is registered — the convention used by
+   [NelmioSecurityBundle](https://github.com/nelmio/NelmioSecurityBundle)'s CSP extension. It's
+   called with `'script'` as its argument.
+
+If neither is available, no `nonce` attribute is added and the scripts are left as plain
+inline/external tags, so make sure your policy allows them if you don't configure either mechanism.
+
+For example, with NelmioSecurityBundle configured to generate a per-request nonce and to add it to
+your CSP header, Swagger UI's scripts automatically pick up the same value with no extra
+configuration:
+
+```yaml
+# config/packages/nelmio_security.yaml
+nelmio_security:
+    csp:
+        enforce:
+            script-src:
+                - self
+```
+
+> [!NOTE] GraphiQL is served under the same mechanism; see
+> [Serving GraphiQL Under a Content Security Policy](graphql.md#serving-graphiql-under-a-content-security-policy).
 
 ## Info Object
 

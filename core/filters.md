@@ -51,22 +51,98 @@ a new instance:
 - **`PartialSearchFilter`**: For partial string matching (SQL `LIKE %...%`). Supports dot notation
   for nested properties.
     - Usage: `new QueryParameter(filter: PartialSearchFilter::class)`
+- **`StartSearchFilter`**: For prefix matching (`LIKE value%`). Supports dot notation for nested
+  properties. See the [Doctrine Filters documentation](doctrine-filters.md#start-search-filter) for
+  case-sensitivity defaults.
+    - Usage: `new QueryParameter(filter: StartSearchFilter::class)`
+- **`EndSearchFilter`**: For suffix matching (`LIKE %value`). Supports dot notation for nested
+  properties. See the [Doctrine Filters documentation](doctrine-filters.md#end-search-filter) for
+  case-sensitivity defaults.
+    - Usage: `new QueryParameter(filter: EndSearchFilter::class)`
+- **`WordStartSearchFilter`** (Doctrine ORM/ODM only, no Laravel/Eloquent equivalent): Matches
+  fields containing a word that starts with the value. Supports dot notation for nested properties.
+  See the [Doctrine Filters documentation](doctrine-filters.md#word-start-search-filter) for
+  details.
+    - Usage: `new QueryParameter(filter: WordStartSearchFilter::class)`
 - **`IriFilter`**: For filtering by IRIs (e.g., relations). Supports dot notation for nested
   associations.
     - Usage: `new QueryParameter(filter: IriFilter::class)`
-- **`BooleanFilter`**: For boolean field filtering.
+- **`ComparisonFilter`**: A decorator that wraps an equality filter (`ExactFilter`, `UuidFilter`) to
+  add `gt`, `gte`, `lt`, `lte`, `ne`, and a native `between` (`[between]=X..Y`) operator.
+  Recommended for numeric comparisons. (`DateFilter` is kept as a drop-in filter — see below;
+  `RangeFilter` is deprecated in its favor.)
+    - Usage:
+      `new QueryParameter(filter: new ComparisonFilter(new ExactFilter()), property: 'price')`
+- **`FreeTextQueryFilter`**: Applies a filter across multiple properties using a single parameter.
+    - Usage:
+      `new QueryParameter(filter: new FreeTextQueryFilter(new PartialSearchFilter()), properties: ['name', 'description'])`
+- **`OrFilter`**: A decorator that forces a filter to combine criteria with `OR` instead of `AND`.
+    - Usage:
+      `new QueryParameter(filter: new OrFilter(new ExactFilter()), properties: ['name', 'ean'])`
+- **`ChainFilter`** (Doctrine ORM/ODM only): Composes several filters on a single parameter key;
+  each wrapped filter self-selects by the shape of the value. See the
+  [Doctrine Filters documentation](doctrine-filters.md#chain-filter) for details.
+    - Usage:
+      `new QueryParameter(filter: new ChainFilter([new ExactFilter(), new DateFilter()]), property: 'birthdate')`
+- **`SubtypeFilter`** (Doctrine ORM only, since API Platform 5.1): Decorates a filter to apply it to
+  a property declared on a subclass of a Doctrine inheritance hierarchy. See the
+  [Doctrine Filters documentation](doctrine-filters.md#subtype-filter) for details.
+    - Usage:
+      `new QueryParameter(filter: new SubtypeFilter(Car::class, new ExactFilter()), property: 'seats')`
+- **`BooleanFilter`**: For boolean field filtering (legacy, `ExactFilter` is recommended instead).
     - Usage: `new QueryParameter(filter: BooleanFilter::class)`
-- **`NumericFilter`**: For numeric field filtering.
+- **`NumericFilter`**: For numeric field filtering (legacy, `ExactFilter` or `ComparisonFilter` is
+  recommended instead).
     - Usage: `new QueryParameter(filter: NumericFilter::class)`
-- **`RangeFilter`**: For range-based filtering (e.g., prices between X and Y).
+- **`RangeFilter`**: For range-based filtering. **Deprecated since 4.4, removed in 6.0** — use
+  `ComparisonFilter` wrapping `ExactFilter` instead.
     - Usage: `new QueryParameter(filter: RangeFilter::class)`
 - **`ExistsFilter`**: For checking existence of nullable values.
     - Usage: `new QueryParameter(filter: ExistsFilter::class)`
-- **`OrderFilter`**: For sorting results (legacy multi-property filter).
+- **`OrderFilter`**: For sorting results (legacy, `SortFilter` is recommended instead).
     - Usage: `new QueryParameter(filter: OrderFilter::class)`
 
 > [!TIP] Always check the specific documentation for your persistence layer (Doctrine ORM, MongoDB
 > ODM, Laravel Eloquent) to see the exact namespace and available options for these filters.
+
+### How Modern Filters Work
+
+Modern filters (those that do **not** extend `AbstractFilter`) are designed around a clear
+separation between **metadata time** and **runtime**.
+
+**At metadata time** (`ParameterResourceMetadataCollectionFactory`), when the application boots:
+
+- **`:property` placeholders are expanded**: A parameter key like `'search[:property]'` is expanded
+  into one concrete parameter per property (e.g., `search[title]`, `search[author]`). Properties are
+  auto-discovered from the entity or explicitly listed via the `properties` option.
+- **Nested property paths are resolved**: Dot-notation properties (e.g., `author.name`) are
+  validated against entity metadata and association chains are stored so they don't need to be
+  re-resolved on every request.
+- **OpenAPI and JSON Schema documentation is extracted**: Filters implementing
+  `OpenApiParameterFilterInterface` or `JsonSchemaFilterInterface` provide their documentation once
+  during metadata collection.
+
+**At runtime** (`ParameterExtension`), when a request comes in:
+
+- The extension simply reads the parameter value from the request, injects dependencies
+  (`ManagerRegistry`, `Logger`) if needed, and calls `$filter->apply()`. All the metadata work has
+  already been done.
+
+This design has two benefits for developers:
+
+1. **Less boilerplate**: You declare
+   `'price' => new QueryParameter(filter: new ComparisonFilter(new ExactFilter()))` and the
+   framework handles property discovery, OpenAPI documentation, JSON Schema generation, and
+   association traversal automatically.
+2. **Better performance**: Expensive metadata operations (property resolution, association chain
+   walking, schema generation) happen once at boot time and are cached, keeping the per-request hot
+   path minimal.
+
+Legacy filters extending `AbstractFilter` predate this architecture. They mix metadata concerns with
+runtime logic and require service injection (`ManagerRegistry`, `NameConverter`) that can fail when
+instantiated with `new` inside an attribute. See the
+[migration guide](doctrine-filters.md#migrating-from-apifilter-to-queryparameter) for how to
+upgrade.
 
 ### Global Default Parameters
 
@@ -74,8 +150,9 @@ Instead of repeating the same parameter configuration on every resource, you can
 default parameters that are automatically applied to all resources. This is done via the `defaults`
 key in your API Platform configuration.
 
-Add a `parameters` map under `defaults` in your API Platform configuration. Each entry maps a
-fully-qualified parameter class name to its options.
+Add a `parameters` map under `defaults` in your API Platform configuration. In Symfony, entries can
+either use the fully-qualified parameter class name as their key, or use a custom name and specify
+the class explicitly with the `class` option.
 
 ```yaml
 # Symfony: api/config/packages/api_platform.yaml
@@ -92,6 +169,30 @@ api_platform:
                 required: false
                 description: "API version"
 ```
+
+To define multiple global parameters using the same parameter class, use named entries with an
+explicit `class`:
+
+```yaml
+# Symfony: api/config/packages/api_platform.yaml
+api_platform:
+    defaults:
+        parameters:
+            api_token:
+                class: ApiPlatform\Metadata\HeaderParameter
+                key: "API-Token"
+                required: true
+                description: "API authentication token"
+
+            request_id:
+                class: ApiPlatform\Metadata\HeaderParameter
+                key: "Request-ID"
+                required: false
+                description: "A unique request identifier"
+```
+
+The name of a named entry is only a configuration identifier. The `key` option defines the parameter
+name exposed at runtime.
 
 ```php
 <?php
@@ -165,26 +266,31 @@ class Friend
 ### Using Filters with DateTime Properties
 
 When working with `DateTime` or `DateTimeImmutable` properties, the system might default to exact
-matching. To enable date ranges (e.g., `after`, `before`), you must explicitly use the `DateFilter`:
+matching. To enable date comparison operators (`gt`, `gte`, `lt`, `lte`), use `ComparisonFilter`
+wrapping `ExactFilter`:
 
 ```php
 <?php
 // api/src/Entity/Event.php
 namespace App\Entity;
 
+use ApiPlatform\Doctrine\Orm\Filter\ComparisonFilter;
+use ApiPlatform\Doctrine\Orm\Filter\ExactFilter;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\QueryParameter;
-use ApiPlatform\Doctrine\Orm\Filter\DateFilter;
 
 #[ApiResource(operations: [
     new GetCollection(
         parameters: [
-            'date[:property]' => new QueryParameter(
-                // Use the class string to leverage the service container (recommended)
-                filter: DateFilter::class,
-                properties: ['startDate', 'endDate']
-            )
+            'startDate' => new QueryParameter(
+                filter: new ComparisonFilter(new ExactFilter()),
+                property: 'startDate',
+            ),
+            'endDate' => new QueryParameter(
+                filter: new ComparisonFilter(new ExactFilter()),
+                property: 'endDate',
+            ),
         ]
     )
 ])]
@@ -196,8 +302,96 @@ class Event
 
 This configuration allows clients to filter events by date ranges using queries like:
 
-- `/events?date[startDate][after]=2023-01-01`
-- `/events?date[endDate][before]=2023-12-31`
+- `/events?startDate[gte]=2023-01-01` — events starting on or after January 1st 2023
+- `/events?endDate[lt]=2023-12-31` — events ending before December 31st 2023
+- `/events?startDate[gte]=2023-01-01&endDate[lte]=2023-12-31` — events within a date range
+
+> [!NOTE] This is a plain comparison, distinct from [`DateFilter`](doctrine-filters.md#date-filter):
+> it does not provide per-property `null` management, tolerant handling of invalid or empty values,
+> or the `before`/`after` versus `strictly_before`/`strictly_after` vocabulary. Use `DateFilter`
+> when you need those behaviors.
+
+### Declaring Parameters on Properties
+
+You can also declare parameters directly on entity properties using `#[QueryParameter]` or
+`#[HeaderParameter]` attributes. This keeps your parameter definition close to the property it
+affects:
+
+```php
+<?php
+// api/src/Entity/Book.php
+namespace App\Entity;
+
+use ApiPlatform\Doctrine\Orm\Filter\PartialSearchFilter;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\HeaderParameter;
+use ApiPlatform\Metadata\Patch;
+use ApiPlatform\Metadata\QueryParameter;
+
+#[ApiResource(
+    operations: [
+        new GetCollection(),
+        new Get(),
+    ],
+)]
+class Book
+{
+    // Applies to all operations
+    #[QueryParameter(key: 'search', filter: new PartialSearchFilter())]
+    private string $title = '';
+
+    // Operations can also be given by class name
+    #[QueryParameter(key: 'author', filter: new PartialSearchFilter(), operations: [GetCollection::class])]
+    public string $author = '';
+
+    // Applies only to GetCollection
+    #[QueryParameter(key: 'name', filter: new PartialSearchFilter(), operations: [new GetCollection()])]
+    public string $name = '';
+
+    // Error: Patch is not declared in the resource operations
+    #[HeaderParameter(key: 'X-Authorization', operations: [new GetCollection(), new Patch()])]
+    public string $authToken = '';
+}
+```
+
+Parameters declared on properties are automatically applied to all operations on the resource. You
+can restrict a parameter to specific operations using the `operations` argument.
+
+A parameter declared on an operation takes precedence over a parameter with the same key declared on
+a property:
+
+```php
+<?php
+// api/src/Entity/Book.php
+namespace App\Entity;
+
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\HeaderParameter;
+
+#[ApiResource(
+    operations: [
+        // The header is optional on this operation only
+        new GetCollection(parameters: ['X-Authorization' => new HeaderParameter(required: false)]),
+        new Get(),
+    ],
+)]
+class Book
+{
+    #[HeaderParameter(key: 'X-Authorization', required: true)]
+    public string $authToken = '';
+}
+```
+
+The restriction matches on the operation class, not on a single configured operation. If a resource
+declares two `Get` operations with different URI templates, `operations: [new Get()]` applies the
+parameter to both of them.
+
+Every operation listed in `operations` must be declared on the resource, either in `operations` or
+in `graphQlOperations`, otherwise an error is thrown.
 
 ### Filtering a Single Property
 
@@ -295,7 +489,7 @@ public function apply(QueryBuilder $queryBuilder, QueryNameGeneratorInterface $q
 
 ### Restricting Properties with `:property` Placeholders
 
-Filters that work on a per-parameter basis can also use the `:property` placeholde and use the
+Filters that work on a per-parameter basis can also use the `:property` placeholder and use the
 parameter's `properties` configuration:
 
 ```php
@@ -437,8 +631,8 @@ Symfony Validator constraints.
 // api/src/Resource/User.php
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\GetCollection;
-use ApiPlatform\Metadata\HeaderParameter;
 use ApiPlatform\Metadata\QueryParameter;
+use ApiPlatform\Metadata\ScalarHeaderParameter;
 use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(operations: [
@@ -449,7 +643,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                 description: 'Filter by country code.',
                 constraints: [new Assert\Country()]
             ),
-            'X-Request-ID' => new HeaderParameter(
+            'X-Request-ID' => new ScalarHeaderParameter(
                 description: 'A unique request identifier.',
                 required: true,
                 constraints: [new Assert\Uuid()]
@@ -462,6 +656,10 @@ class User {}
 
 > [!NOTE] When `castToNativeType` is enabled, API Platform infers type validation from the JSON
 > Schema.
+
+A `HeaderParameter` value is typed `string|list<string>` because a header can be repeated, so
+constraints receive an array. Use `ScalarHeaderParameter` (available since API Platform 5.1) to
+validate a single string value, or pass a `schema` or a `nativeType` yourself.
 
 The `ApiPlatform\Validator\Util\ParameterValidationConstraints` trait can be used to automatically
 infer validation constraints from the JSON Schema and OpenAPI definitions of a parameter.
@@ -542,7 +740,7 @@ because `bar` is not a supported parameter.
 
 > [!NOTE] We strongly recommend using [Vulcain](https://vulcain.rocks) instead of this filter.
 > Vulcain is faster, allows a better hit rate, and is supported out of the box in the API Platform
-> distribution. [!NOTE] When unsing JSON:API check out the
+> Symfony variant. [!NOTE] When unsing JSON:API check out the
 > [specific SparseFieldset and Sort filters](./content-negotiation/#jsonapi-sparse-fieldset-and-sort-parameters)
 
 The property filter adds the possibility to select the properties to serialize (sparse fieldsets).
@@ -641,12 +839,8 @@ The `IriConverterParameterProvider` supports the following options in `extraProp
 
 ### `ReadLinkParameterProvider`
 
-This provider must be enabled before it can be used.
-
-```yaml
-api_platform:
-    enable_link_security: true
-```
+Security on `Link` is always enabled since API Platform 5.0; the previous `enable_link_security`
+flag has been removed and no longer needs to be configured.
 
 This provider fetches a linked resource from a given identifier. This is useful when you need to
 load a related entity to use later, for example in your own state provider. When you have an API
@@ -739,8 +933,16 @@ entities:
 ### Creating a Custom Parameter Provider
 
 You can create your own providers to implement any custom logic. A provider must implement
-`ParameterProviderInterface`. The `provide` method can modify the parameter's value or even return a
-modified `Operation` to alter the request handling flow.
+`ParameterProviderInterface`. Parameters are immutable and shared across requests, so the `provide`
+method never modifies the parameter it receives. Since API Platform 5.1, it returns
+`Operation|Parameter|null`:
+
+- a new `Parameter` (`return $parameter->withValue($value);`) to change only the parameter's value,
+- a modified `Operation` (for example holding a replaced parameter) to alter the request handling
+  flow,
+- `null` to leave everything unchanged.
+
+Calling `Parameter::setValue()` is deprecated and will be removed in 6.0.
 
 For instance, a provider could add serialization groups to the normalization context based on a
 query parameter:
@@ -757,7 +959,7 @@ use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 
 final class DynamicGroupProvider implements ParameterProviderInterface
 {
-    public function provide(Parameter $parameter, array $parameters = [], array $context = []): ?Operation
+    public function provide(Parameter $parameter, array $parameters = [], array $context = []): Operation|Parameter|null
     {
         $operation = $context['operation'] ?? null;
         if (!$operation) {
@@ -772,6 +974,28 @@ final class DynamicGroupProvider implements ParameterProviderInterface
         }
 
         return $operation;
+    }
+}
+```
+
+A provider that only transforms the value returns the new parameter:
+
+```php
+<?php
+// src/State/TrimProvider.php
+namespace App\State;
+
+use ApiPlatform\Metadata\Operation;
+use ApiPlatform\Metadata\Parameter;
+use ApiPlatform\State\ParameterProviderInterface;
+
+final class TrimProvider implements ParameterProviderInterface
+{
+    public function provide(Parameter $parameter, array $parameters = [], array $context = []): Operation|Parameter|null
+    {
+        $value = $parameter->getValue();
+
+        return is_string($value) ? $parameter->withValue(trim($value)) : null;
     }
 }
 ```
@@ -797,10 +1021,10 @@ For Doctrine ORM, your filter should implement `ApiPlatform\Doctrine\Orm\Filter\
 namespace App\Filter;
 
 use ApiPlatform\Doctrine\Orm\Filter\FilterInterface;
+use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ParameterNotFound;
 use Doctrine\ORM\QueryBuilder;
-use Doctrine\ORM\Query\QueryNameGeneratorInterface;
 
 final class RegexpFilter implements FilterInterface
 {
@@ -862,26 +1086,27 @@ class User {}
 
 ## Parameter Attribute Reference
 
-| Property           | Description                                                                                                           |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `key`              | The name of the parameter (e.g., `name`, `order`).                                                                    |
-| `filter`           | The filter service or instance that processes the parameter's value.                                                  |
-| `provider`         | A service that transforms the parameter's value before it's used.                                                     |
-| `description`      | A description for the API documentation.                                                                              |
-| `property`         | The resource property this parameter is mapped to.                                                                    |
-| `required`         | Whether the parameter is required.                                                                                    |
-| `constraints`      | Symfony Validator constraints to apply to the value.                                                                  |
-| `schema`           | A JSON Schema for validation and documentation.                                                                       |
-| `castToArray`      | Casts the parameter value to an array. Useful for query parameters like `foo[]=1&foo[]=2`. Defaults to `true`.        |
-| `castToNativeType` | Casts the parameter value to its native PHP type based on the `schema`.                                               |
-| `openApi`          | Customize OpenAPI documentation or hide the parameter (`false`).                                                      |
-| `hydra`            | Hide the parameter from Hydra documentation (`false`).                                                                |
-| `security`         | A [Symfony expression](https://symfony.com/doc/current/security/expressions.html) to control access to the parameter. |
+| Property           | Description                                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `key`              | The name of the parameter (e.g., `name`, `order`).                                                                      |
+| `filter`           | The filter service or instance that processes the parameter's value.                                                    |
+| `provider`         | A service that transforms the parameter's value before it's used.                                                       |
+| `description`      | A description for the API documentation.                                                                                |
+| `property`         | The resource property this parameter is mapped to.                                                                      |
+| `required`         | Whether the parameter is required.                                                                                      |
+| `constraints`      | Symfony Validator constraints to apply to the value.                                                                    |
+| `schema`           | A JSON Schema for validation and documentation.                                                                         |
+| `castToArray`      | Casts the parameter value to an array. Useful for query parameters like `foo[]=1&foo[]=2`. Defaults to `true`.          |
+| `castToNativeType` | Casts the parameter value to its native PHP type based on the `schema`.                                                 |
+| `openApi`          | Customize OpenAPI documentation or hide the parameter (`false`).                                                        |
+| `hydra`            | Hide the parameter from Hydra documentation (`false`).                                                                  |
+| `operations`       | On a property-level parameter, the operation classes the parameter applies to. Applies to every operation when not set. |
+| `security`         | A [Symfony expression](https://symfony.com/doc/current/security/expressions.html) to control access to the parameter.   |
 
 ## Parameter Security
 
 You can secure individual parameters using Symfony expression language. When a security expression
-evaluates to `false`, the parameter will be ignored and treated as if it wasn't provided.
+evaluates to `false`, a context appropriate `AccessDeniedException` will be thrown.
 
 ```php
 <?php

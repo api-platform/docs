@@ -120,9 +120,10 @@ services all begin with `api_platform.doctrine_mongodb.odm`.
 
 ## Search Filter
 
-> [!WARNING] The SearchFilter is a multi-type filter that may have inconsistencies (eg: you can
-> search a partial date with LIKE) we recommend to use type-specific filters such as
-> `PartialSearchFilter` or `DateFilter` instead.
+> [!WARNING] The SearchFilter is a multi-type filter that may have inconsistencies (e.g., you can
+> search a partial date with LIKE). We recommend using type-specific filters such as `ExactFilter`,
+> `PartialSearchFilter`, `ComparisonFilter`, or `IriFilter` instead. See the
+> [migration guide](#migrating-from-apifilter-to-queryparameter).
 
 ### Built-in Search Filters since API Platform >= 4.2
 
@@ -135,11 +136,20 @@ To add some search filters, choose over this new list:
   notation)
 - [PartialSearchFilter](#partial-search-filter) (filter using a `LIKE %value%`; supports nested
   properties via dot notation)
+- [StartSearchFilter](#start-search-filter) (filter using a `LIKE value%`; supports nested
+  properties via dot notation)
+- [EndSearchFilter](#end-search-filter) (filter using a `LIKE %value`; supports nested properties
+  via dot notation)
+- [WordStartSearchFilter](#word-start-search-filter) (filter on a word boundary prefix, matching
+  fields containing a word that starts with the value; supports nested properties via dot notation)
+- [ComparisonFilter](#comparison-filter) (filter with comparison operators `gt`, `gte`, `lt`, `lte`,
+  `ne`; replaces `NumericFilter` and `RangeFilter` — it is not a replacement for `DateFilter`, which
+  is kept)
 - [FreeTextQueryFilter](#free-text-query-filter) (allows you to apply multiple filters to multiple
   properties of a resource at the same time, using a single parameter in the URL)
-- [OrFilter](#or-filter) (apply a filter using `orWhere` instead of `andWhere` )
-- [ComparisonFilter](#comparison-filter) (add `gt`, `gte`, `lt`, `lte`, `ne` operators to an
-  equality or UUID filter)
+- [OrFilter](#or-filter) (apply a filter using `orWhere` instead of `andWhere`)
+- [ChainFilter](#chain-filter) (compose several filters on a single parameter key, each
+  self-selecting by value shape)
 
 ### SearchFilter
 
@@ -311,6 +321,164 @@ It will return all chickens where the name contains the substring _tom_.
 `PartialSearchFilter` supports searching on nested properties using dot notation in the `property`
 argument. See [Filtering on Nested Properties](#filtering-on-nested-properties).
 
+## Start Search Filter
+
+The start search filter allows filtering a resource by the beginning of a string property.
+
+Syntax: `?property=value`
+
+The value can take any scalar value or array of values.
+
+This filter can be used on the ApiResource attribute or in the operation attribute, for e.g., the
+`#GetCollection()` attribute:
+
+```php
+// api/src/ApiResource/Chicken.php
+
+#[GetCollection(
+    parameters: [
+        'name' => new QueryParameter(filter: new StartSearchFilter()),
+    ],
+)]
+class Chicken
+{
+    //...
+}
+```
+
+Given that the endpoint is `/chickens`, you can filter chickens by name with the following query:
+`/chikens?name=Ger`.
+
+It will return all chickens whose name starts with the substring _Ger_ (for e.g. "Gertrude").
+
+> [!NOTE] The generated query and the default case sensitivity differ between Doctrine ORM and
+> MongoDB ODM:
+>
+> - **Doctrine ORM** builds a `LOWER(field) LIKE LOWER('value%')` clause and is **case-insensitive
+>   by default**. Pass `new StartSearchFilter(caseSensitive: true)` for a case-sensitive
+>   `field LIKE 'value%'` match.
+> - **MongoDB ODM** matches with a regular expression anchored at the start of the string (`^value`)
+>   and is **case-sensitive by default**. Pass `new StartSearchFilter(caseSensitive: false)` to add
+>   the case-insensitive `i` regex flag.
+
+`StartSearchFilter` supports filtering on nested properties using dot notation in the `property`
+argument. See [Filtering on Nested Properties](#filtering-on-nested-properties).
+
+This filter replaces the `start` strategy of the deprecated `SearchFilter`
+(`#[ApiFilter(SearchFilter::class, strategy: 'start')]`). See the
+[migration guide](#migrating-from-apifilter-to-queryparameter).
+
+> [!NOTE] A Laravel/Eloquent equivalent also exists:
+> [`ApiPlatform\Laravel\Eloquent\Filter\StartSearchFilter`](../laravel/filters.md#text). It always
+> generates a `LIKE 'value%'` clause (case sensitivity depends on your database collation) and does
+> not support nested/relation properties.
+
+## End Search Filter
+
+The end search filter allows filtering a resource by the end of a string property.
+
+Syntax: `?property=value`
+
+The value can take any scalar value or array of values.
+
+This filter can be used on the ApiResource attribute or in the operation attribute, for e.g., the
+`#GetCollection()` attribute:
+
+```php
+// api/src/ApiResource/Chicken.php
+
+#[GetCollection(
+    parameters: [
+        'name' => new QueryParameter(filter: new EndSearchFilter()),
+    ],
+)]
+class Chicken
+{
+    //...
+}
+```
+
+Given that the endpoint is `/chickens`, you can filter chickens by name with the following query:
+`/chikens?name=trude`.
+
+It will return all chickens whose name ends with the substring _trude_ (for e.g. "Gertrude").
+
+> [!NOTE] The generated query and the default case sensitivity differ between Doctrine ORM and
+> MongoDB ODM:
+>
+> - **Doctrine ORM** builds a `LOWER(field) LIKE LOWER('%value')` clause and is **case-insensitive
+>   by default**. Pass `new EndSearchFilter(caseSensitive: true)` for a case-sensitive
+>   `field LIKE '%value'` match.
+> - **MongoDB ODM** matches with a regular expression anchored at the end of the string (`value$`)
+>   and is **case-sensitive by default**. Pass `new EndSearchFilter(caseSensitive: false)` to add
+>   the case-insensitive `i` regex flag.
+
+`EndSearchFilter` supports filtering on nested properties using dot notation in the `property`
+argument. See [Filtering on Nested Properties](#filtering-on-nested-properties).
+
+This filter replaces the `end` strategy of the deprecated `SearchFilter`
+(`#[ApiFilter(SearchFilter::class, strategy: 'end')]`). See the
+[migration guide](#migrating-from-apifilter-to-queryparameter).
+
+> [!NOTE] A Laravel/Eloquent equivalent also exists:
+> [`ApiPlatform\Laravel\Eloquent\Filter\EndSearchFilter`](../laravel/filters.md#text). It always
+> generates a `LIKE '%value'` clause (case sensitivity depends on your database collation) and does
+> not support nested/relation properties.
+
+## Word Start Search Filter
+
+The word start search filter allows filtering a resource by fields that contain a word starting with
+the given value, matching either the beginning of the string or a word boundary further inside it.
+
+Syntax: `?property=value`
+
+The value can take any scalar value or array of values.
+
+This filter can be used on the ApiResource attribute or in the operation attribute, for e.g., the
+`#GetCollection()` attribute:
+
+```php
+// api/src/ApiResource/Chicken.php
+
+#[GetCollection(
+    parameters: [
+        'name' => new QueryParameter(filter: new WordStartSearchFilter()),
+    ],
+)]
+class Chicken
+{
+    //...
+}
+```
+
+Given that the endpoint is `/chickens`, you can filter chickens by name with the following query:
+`/chikens?name=Coq`.
+
+It matches "Coquette" (the value starts the string) and "Farm Coquette" (the value starts a word
+that is not the first one), but not "Silkycoquette" (there, `coq` is inside the word
+"silkycoquette", not at the start of a word).
+
+> [!NOTE] The generated query, and the exact word-boundary semantics, differ between Doctrine ORM
+> and MongoDB ODM:
+>
+> - **Doctrine ORM** builds `field LIKE 'value%' OR field LIKE '% value%'` (word boundaries are
+>   recognized only on a literal ASCII space) and is **case-insensitive by default** (via
+>   `LOWER()`). Pass `new WordStartSearchFilter(caseSensitive: true)` for a case-sensitive match.
+> - **MongoDB ODM** matches with the regular expression `(^value|\svalue)` — the value at the start
+>   of the string, or preceded by any whitespace character (space, tab, newline, not only a plain
+>   space) — and is **case-sensitive by default**. Pass
+>   `new WordStartSearchFilter(caseSensitive: false)` to add the case-insensitive `i` regex flag.
+
+`WordStartSearchFilter` supports filtering on nested properties using dot notation in the `property`
+argument. See [Filtering on Nested Properties](#filtering-on-nested-properties).
+
+This filter replaces the `word_start` strategy of the deprecated `SearchFilter`
+(`#[ApiFilter(SearchFilter::class, strategy: 'word_start')]`). See the
+[migration guide](#migrating-from-apifilter-to-queryparameter).
+
+> [!NOTE] There is no Laravel/Eloquent equivalent of `WordStartSearchFilter`: the Laravel package
+> only ships `PartialSearchFilter`, `StartSearchFilter`, and `EndSearchFilter`.
+
 ## Free Text Query Filter
 
 The free text query filter allows filtering allows you to apply a single filter across a list of
@@ -352,6 +520,50 @@ This request will return all chickens where:
 - the `ean` is exactly "FR123456".
 
 For the `OR` option refer to the [OrFilter](#or-filter).
+
+### Using a Different Filter per Property
+
+The constructor also accepts an `array<string, FilterInterface>` map instead of a single shared
+filter, so a single free-text parameter can apply a **different** filter strategy to each property.
+This is available identically for Doctrine ORM and MongoDB ODM.
+
+```php
+// api/src/ApiResource/Book.php
+
+#[GetCollection(
+    parameters: [
+        'q' => new QueryParameter(
+            filter: new FreeTextQueryFilter([
+                'title' => new PartialSearchFilter(),
+                'isbn' => new ExactFilter(),
+            ]),
+        ),
+    ],
+)]
+class Book
+{
+    //...
+}
+```
+
+Given that the endpoint is `/books`, the query `/books?q=vin` will return all books where:
+
+- the `title` contains the substring "vin"
+- **AND**
+- the `isbn` is exactly "vin".
+
+As with the single-filter form, properties are combined with `AND` by default; wrap the whole
+`FreeTextQueryFilter` in [`OrFilter`](#or-filter) to combine them with `OR` instead — this still
+works when `filter` is a map, since `OrFilter` only changes how the outer `FreeTextQueryFilter` call
+combines its results, not which per-property filter is used.
+
+When `filter` is a map, the `properties` option is not required: it defaults to the map's keys
+(`['title', 'isbn']` above). Pass `properties` explicitly only to restrict the search to a subset of
+the map's keys.
+
+> [!NOTE] A property listed in `properties` that has no matching entry in the `filter` map (and,
+> symmetrically, a map entry not listed in `properties`) is silently skipped: no filtering criteria
+> is added for it, it neither restricts nor is required by the resulting query.
 
 ## Or Filter
 
@@ -400,8 +612,6 @@ This request will return all chickens where:
 - the `ean` is exactly "FR123456".
 
 ## Comparison Filter
-
-> [!NOTE] `ComparisonFilter` is experimental and its API may change before a stable release.
 
 The comparison filter is a decorator that wraps an equality filter (such as `ExactFilter`) and adds
 comparison operators to it. It lets clients filter a collection using greater-than,
@@ -460,16 +670,35 @@ following queries:
 - `/products?price[lte]=100` — products whose price is less than or equal to 100
 - `/products?price[ne]=0` — products whose price is not equal to 0
 
-### Range Queries (Combining Operators)
+### Range Queries
 
-There is no dedicated `between` operator. To filter within a range, combine `gte` and `lte` (or `gt`
-and `lt`) in a single request:
+`ComparisonFilter` provides a native `between` operator
+(`ApiPlatform\Doctrine\Orm\Filter\ComparisonFilter::OPERATOR_BETWEEN`, value `between`) for range
+queries: `?property[between]=<min>..<max>`. Both bounds are required, must be numeric, and are
+separated by two dots (`..`):
 
 ```http
-GET /products?price[gte]=10&price[lte]=100
+GET /products?price[between]=10..100
 ```
 
-This returns all products whose price is between 10 and 100 inclusive.
+This returns all products whose price is between 10 and 100 inclusive. On Doctrine ORM, it compiles
+to a single SQL `BETWEEN` clause:
+
+```sql
+o.price BETWEEN :price_1 AND :price_2
+```
+
+When both bounds are equal (`?price[between]=10..10`), the filter collapses the range to an equality
+(`o.price = :price`) instead of a `BETWEEN` clause. On Doctrine MongoDB ODM, which has no native
+`BETWEEN` operator, the same `[between]=X..Y` syntax is translated to the native `gte`/`lte` pair on
+the field instead.
+
+`[between]` only accepts numeric bounds. To range-filter a `DateTime` property, combine `gte` and
+`lte` (or `gt` and `lt`) explicitly instead — see [DateTime Support](#datetime-support) below:
+
+```http
+GET /events?startDate[gte]=2025-01-01&startDate[lte]=2025-12-31
+```
 
 ### DateTime Support
 
@@ -553,11 +782,24 @@ Doctrine's type system, which is required for correct comparisons on binary UUID
 
 ### OpenAPI Documentation
 
-`ComparisonFilter` automatically generates five OpenAPI query parameters for each configured
+`ComparisonFilter` automatically generates six OpenAPI query parameters for each configured
 parameter key, one per operator. For a parameter named `price`, the generated parameters are
-`price[gt]`, `price[gte]`, `price[lt]`, `price[lte]`, and `price[ne]`.
+`price[gt]`, `price[gte]`, `price[lt]`, `price[lte]`, `price[ne]`, and `price[between]`.
 
 ## Date Filter
+
+> [!NOTE] `DateFilter` is a kept filter: there is no modern replacement for it.
+> [`ComparisonFilter`](#comparison-filter) performs plain `gt`/`gte`/`lt`/`lte`/`ne` comparisons and
+> provides a numeric-only `between` operator, but does not replicate `DateFilter`'s per-property
+> [`null` management](#managing-null-values), its automatic `\DateTime`/`\DateTimeImmutable` binding
+> based on the Doctrine column type, its tolerant handling of invalid or empty date values, or its
+> inclusive `before`/`after` versus exclusive `strictly_before`/`strictly_after` URL vocabulary.
+> Keep `DateFilter` and declare it through a `QueryParameter`.
+
+Since API Platform 5.0, the ORM and ODM `DateFilter` classes implement `FilterInterface` directly
+instead of extending `AbstractFilter`. Their syntax and behavior are unchanged. Both classes were
+already final, so this change only affects code that checks or type-hints them as `AbstractFilter`;
+use `FilterInterface` or the interface for the capability your code requires instead.
 
 The date filter allows filtering a collection by date intervals.
 
@@ -592,8 +834,67 @@ class Offer
 }
 ```
 
-> [!TIP] For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take
-> a look [in the Introduction section](#introduction).
+> [!NOTE] Instantiating a legacy filter with `new` (e.g. `new DateFilter()`) directly inside a
+> `QueryParameter` logs a cosmetic `ManagerRegistry must be initialized before accessing it.` ALERT
+> at cache warmup — filtering still works correctly. To silence it, reference the filter by its
+> service id (a string) instead of an inline object, or wrap it in a [`ChainFilter`](#chain-filter),
+> which suppresses the warmup call. See
+> [issue #7361](https://github.com/api-platform/core/issues/7361).
+>
+> For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take a look
+> [in the Introduction section](#introduction).
+
+### Input format
+
+Since API Platform 5.1, the `format` argument of the ORM and ODM `DateFilter` restricts the accepted
+input to a single
+[date format](https://www.php.net/manual/en/datetime.format.php#refsect1-datetime.format-parameters):
+
+```php
+<?php
+// api/src/ApiResource/Article.php
+namespace App\ApiResource;
+
+use ApiPlatform\Doctrine\Orm\Filter\DateFilter;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\QueryParameter;
+
+#[GetCollection(
+    parameters: [
+        'publishedAt' => new QueryParameter(filter: new DateFilter(format: 'd/m/Y')),
+    ],
+)]
+class Article
+{
+    // ...
+}
+```
+
+A request such as `/articles?publishedAt[before]=20/03/2022` is then parsed with
+`DateTimeImmutable::createFromFormat`. Parsing is strict: the time part resets to midnight when the
+format does not define it, and values that overflow (such as `32/03/2022`) or carry trailing data
+are rejected. Like any other invalid date, a rejected value is ignored by the filter. The documented
+JSON Schema and OpenAPI type of the parameter is a plain `string`, without `format: date`.
+
+Without `format`, the filter accepts any value supported by the `\DateTime` constructor.
+
+### Validation
+
+Since API Platform 5.1, the value of a `DateFilter` parameter is validated. Its JSON Schema is an
+object with one string per operator (`after`, `before`, `strictly_after` and `strictly_before`), and
+the parameter is checked against it. A request that does not match, such as an unknown operator, an
+empty value or an array as the value of an operator, is rejected with a `422` response. The
+violation is reported on the operator property path:
+
+```http
+GET /articles?publishedAt[after][]=2024-01-01
+```
+
+The response has a violation on `publishedAt[after]` with the message
+`This value should be of type string.`
+
+The same applies to the Laravel [`DateFilter`](../laravel/filters.md#date). A value that is a string
+but not a valid date is still ignored by the filter.
 
 ### Date Filter using the ApiFilter Attribute Syntax (not recommended)
 
@@ -712,10 +1013,190 @@ class Offer
 }
 ```
 
-> [!TIP] For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take
-> a look [in the Introduction section](#introduction).
+> [!NOTE] The inline `new DateFilter(...)` instances above trigger the same cosmetic warmup ALERT
+> described [above](#date-filter-using-the-queryparameter-syntax-recommended)
+> ([#7361](https://github.com/api-platform/core/issues/7361)). Use a service id or a
+> [`ChainFilter`](#chain-filter) to silence it.
+>
+> For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take a look
+> [in the Introduction section](#introduction).
+
+## Chain Filter
+
+> [!NOTE] Since API Platform 4.4, `ChainFilter` is available for both Doctrine ORM
+> (`ApiPlatform\Doctrine\Orm\Filter\ChainFilter`) and MongoDB ODM
+> (`ApiPlatform\Doctrine\Odm\Filter\ChainFilter`).
+
+`ChainFilter` is a decorator that composes several filters on a single query parameter key. Each
+wrapped filter self-selects by the shape of the incoming value: `ComparisonFilter` and `DateFilter`
+ignore plain scalar values (they only react to their operator-map syntax, e.g. `[gt]`/`[lt]` or
+`[before]`/`[after]`), while `ExactFilter` and `PartialSearchFilter` ignore operator-map arrays.
+This lets you combine, for instance, an exact match and a full `DateFilter` on the same property
+without changing the URL vocabulary of either.
+
+The canonical use case is adding exact-match filtering to a date property while keeping
+`DateFilter`'s null management and `before`/`after`/`strictly_before`/`strictly_after` semantics
+intact:
+
+```php
+<?php
+// api/src/ApiResource/Person.php
+namespace App\ApiResource;
+
+use ApiPlatform\Doctrine\Orm\Filter\ChainFilter;
+use ApiPlatform\Doctrine\Orm\Filter\DateFilter;
+use ApiPlatform\Doctrine\Orm\Filter\ExactFilter;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\QueryParameter;
+
+#[ApiResource]
+#[GetCollection(
+    parameters: [
+        'birthdate' => new QueryParameter(
+            property: 'birthdate',
+            filter: new ChainFilter([
+                new ExactFilter(),
+                new DateFilter(),
+            ]),
+        ),
+    ],
+)]
+class Person
+{
+    // ...
+}
+```
+
+Given that the collection endpoint is `/people`, both of the following queries work on the same
+`birthdate` parameter:
+
+- `/people?birthdate=1999-12-31` — exact match, handled by `ExactFilter`
+- `/people?birthdate[after]=1999-01-01` — date interval, handled by `DateFilter`
+- `/people?birthdate[strictly_before]=2000-01-01` — date interval, handled by `DateFilter`
+
+`ChainFilter` forwards `ManagerRegistry` and `Logger` to any wrapped filter that needs them, and
+merges the OpenAPI parameters documented by every wrapped filter. Because it manages this injection
+itself, wrapping a legacy filter in a `ChainFilter` also suppresses the cosmetic
+`ManagerRegistry must be initialized before accessing it.` ALERT described in the
+[#7361 note](#date-filter-using-the-queryparameter-syntax-recommended) — it is a valid alternative
+to referencing the filter by service id when you need to compose it with another filter on the same
+key.
+
+## Subtype Filter
+
+> [!NOTE] Since API Platform 5.1, `SubtypeFilter` is available for Doctrine ORM
+> (`ApiPlatform\Doctrine\Orm\Filter\SubtypeFilter`). It is not available for MongoDB ODM.
+
+When a resource is backed by a Doctrine inheritance hierarchy (single table or class table), a
+property declared on a subclass cannot be referenced in DQL from the parent entity. `SubtypeFilter`
+is a decorator that solves this: it applies the filter it wraps to the rows of a given subtype only.
+
+The `QueryParameter`'s `property` is the property of the subtype. Internally the filter generates:
+
+```sql
+root INSTANCE OF Subtype AND root.id IN (SELECT sub.id FROM Subtype sub WHERE <decorated filter>)
+```
+
+Constructor: `new SubtypeFilter(string $subtype, FilterInterface $filter, bool $strict = true)`.
+`$subtype` is an entity, a mapped superclass or an interface. It is expanded to the topmost mapped
+entities of the queried hierarchy that are instances of it, so a mapped superclass or an interface
+matches every entity that extends or implements it. New subclasses are picked up automatically. If
+no mapped entity matches, a `RuntimeException` is thrown.
+
+```php
+<?php
+// api/src/Entity/Vehicle.php
+namespace App\Entity;
+
+use ApiPlatform\Doctrine\Orm\Filter\ComparisonFilter;
+use ApiPlatform\Doctrine\Orm\Filter\ExactFilter;
+use ApiPlatform\Doctrine\Orm\Filter\SubtypeFilter;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\QueryParameter;
+use Doctrine\ORM\Mapping as ORM;
+
+#[ApiResource(operations: [
+    new GetCollection(parameters: [
+        'seats' => new QueryParameter(
+            filter: new SubtypeFilter(Car::class, new ExactFilter()),
+            property: 'seats',
+        ),
+        'seatsOrOtherType' => new QueryParameter(
+            filter: new SubtypeFilter(Car::class, new ExactFilter(), strict: false),
+            property: 'seats',
+        ),
+        'horsepower' => new QueryParameter(
+            filter: new SubtypeFilter(MotorVehicle::class, new ComparisonFilter(new ExactFilter())),
+            property: 'horsepower',
+        ),
+    ]),
+])]
+#[ORM\Entity]
+#[ORM\InheritanceType('SINGLE_TABLE')]
+#[ORM\DiscriminatorColumn(name: 'type')]
+#[ORM\DiscriminatorMap([
+    'car' => Car::class,
+    'sports_car' => SportsCar::class,
+    'truck' => Truck::class,
+    'bicycle' => Bicycle::class,
+])]
+abstract class Vehicle
+{
+    // id, name
+}
+```
+
+Here `Car` declares `seats`, and `MotorVehicle` is a mapped superclass declaring `horsepower` that
+`Car`, `SportsCar` and `Truck` extend.
+
+The query parameter has the shape of the decorated filter:
+
+- `/vehicles?seats=4` — cars with 4 seats, including subclasses of `Car` such as `SportsCar`. The
+  array form `?seats[]=4&seats[]=2` is also supported, as `ExactFilter` does.
+- `/vehicles?horsepower[gte]=300&horsepower[lt]=400` — every motor vehicle with at least 300 and
+  fewer than 400 horsepower.
+
+### Strict and Non-Strict Mode
+
+With `strict: true` (the default), only rows of the subtype that match the condition are returned.
+
+With `strict: false`, the result contains the rows of the subtype that match, plus every row of
+other types, as the condition does not apply to them. `/vehicles?seatsOrOtherType=4` returns the
+cars with 4 seats and all the vehicles that are not cars.
+
+### Using SubtypeFilter in an OrFilter
+
+Inside an `OrFilter`, `SubtypeFilter` always behaves as strict. A non-strict condition would match
+every row of other types and make the whole disjunction match everything.
+
+### OpenAPI and JSON Schema
+
+The OpenAPI parameter and the JSON Schema come from the decorated filter.
+
+### Limitations
+
+- Composite identifiers are not supported.
+- Only properties declared on the subtype itself are supported. Nested paths such as `owner.name`
+  are not.
+- Doctrine ORM only. There is no MongoDB ODM implementation.
 
 ## Boolean Filter
+
+> [!TIP] Consider using [`ExactFilter`](#exact-filter) as a modern replacement. `ExactFilter` does
+> not extend `AbstractFilter` and works natively with `QueryParameter`. For a boolean field, declare
+> the parameter type and disable the array variant so a single `?field=true` parameter is exposed
+> (without `castToArray: false`, `ExactFilter` also documents a `field[]` array variant):
+>
+> ```php
+> 'isAvailableGenericallyInMyCountry' => new QueryParameter(
+>     filter: new ExactFilter(),
+>     schema: ['type' => 'boolean'],
+>     castToNativeType: true,
+>     castToArray: false,
+> ),
+> ```
 
 The boolean filter allows you to search on boolean fields and values.
 
@@ -758,6 +1239,11 @@ It will return all offers where `isAvailableGenericallyInMyCountry` equals `true
 
 ## Numeric Filter
 
+> [!TIP] For comparison operations on numeric fields, consider using
+> [`ComparisonFilter`](#comparison-filter) wrapping `ExactFilter`. `ComparisonFilter` does not
+> extend `AbstractFilter`, works natively with `QueryParameter`, and provides `gt`, `gte`, `lt`,
+> `lte`, and `ne` operators. For exact numeric matching, `ExactFilter` alone is sufficient.
+
 The numeric filter allows you to search on numeric fields and values.
 
 Syntax: `?property=<int|bigint|decimal...>`
@@ -799,6 +1285,12 @@ It will return all offers with `sold` equals `1`.
 
 ## Range Filter
 
+> [!WARNING] `RangeFilter` is **deprecated** since API Platform 4.4 and will be **removed in API
+> Platform 6.0**. Use [`ComparisonFilter`](#comparison-filter) wrapping `ExactFilter` instead: it
+> does not extend `AbstractFilter`, works natively with `QueryParameter`, and covers the same syntax
+> (`gt`/`gte`/`lt`/`lte` and a native `[between]=X..Y`, see [Range Queries](#range-queries)). See
+> the [migration example](#example-migrating-a-rangefilter) below — the URL syntax is unchanged.
+
 The range filter allows you to filter by a value lower than, greater than, lower than or equal,
 greater than or equal and between two values.
 
@@ -829,8 +1321,12 @@ class Offer
 }
 ```
 
-> [!TIP] For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take
-> a look [in the Introduction section](#introduction).
+> [!NOTE] `new RangeFilter()` inline triggers the same cosmetic warmup ALERT described in the
+> [#7361 note](#date-filter-using-the-queryparameter-syntax-recommended). Use a service id or a
+> [`ChainFilter`](#chain-filter) to silence it.
+>
+> For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take a look
+> [in the Introduction section](#introduction).
 
 ### Result using the Range Filter
 
@@ -842,6 +1338,11 @@ It will return all offers with `price` between 12.99 and 15.99.
 You can filter offers by joining two values, for example: `/offers?price[gt]=12.99&price[lt]=19.99`.
 
 ## Exists Filter
+
+Since API Platform 5.0, the ORM and ODM `ExistsFilter` classes implement `FilterInterface` directly
+instead of extending `AbstractFilter`. Their syntax and behavior are unchanged. Both classes were
+already final, so this change only affects code that checks or type-hints them as `AbstractFilter`;
+use `FilterInterface` or the interface for the capability your code requires instead.
 
 The "exists" filter allows you to select items based on a nullable field value. It will also check
 the emptiness of a collection association.
@@ -873,8 +1374,12 @@ class Offer
 }
 ```
 
-> [!TIP] For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take
-> a look [in the Introduction section](#introduction).
+> [!NOTE] `new ExistsFilter()` inline triggers the same cosmetic warmup ALERT described in the
+> [#7361 note](#date-filter-using-the-queryparameter-syntax-recommended). Use a service id or a
+> [`ChainFilter`](#chain-filter) to silence it.
+>
+> For other syntaxes, for e.g., if you want to new syntax with the ApiResource attribute take a look
+> [in the Introduction section](#introduction).
 
 ### Result using the Exists Filter
 
@@ -899,6 +1404,9 @@ api_platform:
 ```
 
 ## Order Filter (Sorting)
+
+> [!TIP] Consider using [`SortFilter`](#sort-filter) as a modern replacement. `SortFilter` does not
+> extend `AbstractFilter` and works natively with `QueryParameter`.
 
 The order filter allows sorting a collection against the given properties.
 
@@ -1272,6 +1780,190 @@ class Employee
 }
 ```
 
+## Migrating from ApiFilter to QueryParameter
+
+API Platform 4.2+ introduces a new generation of filters designed to work natively with
+`QueryParameter`. These filters do not extend `AbstractFilter` and avoid the issues that arise when
+legacy filters are instantiated with `new` inside an attribute (missing `ManagerRegistry`,
+`NameConverter`, `Logger`).
+
+The following table shows how to replace each legacy filter. All modern replacements are available
+for both Doctrine ORM (`ApiPlatform\Doctrine\Orm\Filter\*`) and MongoDB ODM
+(`ApiPlatform\Doctrine\Odm\Filter\*`).
+
+| Legacy filter (`AbstractFilter`)          | Modern replacement                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `SearchFilter` (exact strategy)           | [`ExactFilter`](#exact-filter)                                                                                |
+| `SearchFilter` (partial strategy)         | [`PartialSearchFilter`](#partial-search-filter)                                                               |
+| `SearchFilter` (start strategy)           | [`StartSearchFilter`](#start-search-filter)                                                                   |
+| `SearchFilter` (end strategy)             | [`EndSearchFilter`](#end-search-filter)                                                                       |
+| `SearchFilter` (word_start strategy)      | [`WordStartSearchFilter`](#word-start-search-filter)                                                          |
+| `SearchFilter` (relations / IRI matching) | [`IriFilter`](#iri-filter)                                                                                    |
+| `BooleanFilter`                           | [`ExactFilter`](#exact-filter)                                                                                |
+| `NumericFilter`                           | [`ExactFilter`](#exact-filter) (exact) or [`ComparisonFilter(new ExactFilter())`](#comparison-filter) (range) |
+| `OrderFilter`                             | [`SortFilter`](#sort-filter)                                                                                  |
+| `DateFilter`                              | Kept — declare it through a `QueryParameter`, same class, same `[before]`/`[after]` URL syntax (drop-in)      |
+| `RangeFilter`                             | Kept — declare it through a `QueryParameter`, same class, same `[between]` URL syntax (drop-in)               |
+| `ExistsFilter`                            | Kept — declare it through a `QueryParameter`, same class (drop-in)                                            |
+
+There are two kinds of migration:
+
+- **Replaced filters** (`SearchFilter`, `BooleanFilter`, `NumericFilter`, `BackedEnumFilter`,
+  `OrderFilter`) — these are removed in 6.0. Swap the class for the modern equivalent shown above.
+- **Kept filters** (`DateFilter`, `RangeFilter`, `ExistsFilter`) — these survive. Only the way you
+  _declare_ them is deprecated (via `#[ApiFilter]` / extending `AbstractFilter`). Move the
+  declaration to a `QueryParameter`; the class name and the URL syntax stay the same.
+
+> [!NOTE] Declaring a kept filter as an inline `new` instance inside a `QueryParameter` (as shown in
+> the examples below) logs a cosmetic `ManagerRegistry must be initialized before accessing it.`
+> ALERT at cache warmup — filtering still works. Reference the filter by its service id (a string)
+> instead, or wrap it in a [`ChainFilter`](#chain-filter) to silence it. See
+> [issue #7361](https://github.com/api-platform/core/issues/7361).
+>
+> Also, when instantiating a filter inside a `QueryParameter`, always use named arguments
+> (`new DateFilter(nullManagement: ...)` rather than positional). Filter constructors are refined
+> across versions; named arguments keep your declarations forward-compatible.
+
+### Example: Migrating a DateFilter
+
+Before (legacy):
+
+```php
+<?php
+use ApiPlatform\Doctrine\Orm\Filter\DateFilter;
+use ApiPlatform\Metadata\ApiFilter;
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource]
+#[ApiFilter(DateFilter::class, properties: ['createdAt'])]
+class Offer
+{
+    // ...
+}
+```
+
+After (modern):
+
+```php
+<?php
+use ApiPlatform\Doctrine\Orm\Filter\DateFilter;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\QueryParameter;
+
+#[ApiResource]
+#[GetCollection(
+    parameters: [
+        'createdAt' => new QueryParameter(
+            filter: new DateFilter(),
+            property: 'createdAt',
+        ),
+    ],
+)]
+class Offer
+{
+    // ...
+}
+```
+
+`DateFilter` is kept: only the declaration style changes. The URL syntax is unchanged
+(`?createdAt[before]=2025-01-01`, `?createdAt[after]=2025-01-01`, and the `strictly_*` variants),
+and per-property null management still applies.
+
+> [!NOTE] The `new DateFilter()` instance in the "modern" example above triggers the same cosmetic
+> warmup ALERT described in the
+> [#7361 note](#date-filter-using-the-queryparameter-syntax-recommended). Use a service id or a
+> [`ChainFilter`](#chain-filter) to silence it.
+
+### Example: Migrating a RangeFilter
+
+Before (legacy):
+
+```php
+<?php
+use ApiPlatform\Doctrine\Orm\Filter\RangeFilter;
+use ApiPlatform\Metadata\ApiFilter;
+use ApiPlatform\Metadata\ApiResource;
+
+#[ApiResource]
+#[ApiFilter(RangeFilter::class, properties: ['price'])]
+class Product
+{
+    // ...
+}
+```
+
+After (modern):
+
+```php
+<?php
+use ApiPlatform\Doctrine\Orm\Filter\RangeFilter;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\QueryParameter;
+
+#[ApiResource]
+#[GetCollection(
+    parameters: [
+        'price' => new QueryParameter(
+            filter: new RangeFilter(),
+            property: 'price',
+        ),
+    ],
+)]
+class Product
+{
+    // ...
+}
+```
+
+`RangeFilter` is kept: only the declaration style changes. The URL syntax is unchanged
+(`?price[between]=10..100`, `?price[gt]=10&price[lt]=100`, …).
+
+> [!TIP] Since API Platform 5.0, `ComparisonFilter` covers the full range syntax (including a native
+> `[between]=X..Y`), and `RangeFilter` is deprecated in favor of it. When you upgrade to 5.0, switch
+> `new RangeFilter()` to `new ComparisonFilter(new ExactFilter())` — the URL syntax is preserved.
+>
+> Also, the `new RangeFilter()` instance in the "modern" example above triggers the same cosmetic
+> warmup ALERT described in the
+> [#7361 note](#date-filter-using-the-queryparameter-syntax-recommended). Use a service id or a
+> [`ChainFilter`](#chain-filter) to silence it.
+
+### MongoDB ODM
+
+The migration works the same way for MongoDB ODM — just use the ODM namespace:
+
+```php
+<?php
+use ApiPlatform\Doctrine\Odm\Filter\ComparisonFilter;
+use ApiPlatform\Doctrine\Odm\Filter\ExactFilter;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\GetCollection;
+use ApiPlatform\Metadata\QueryParameter;
+
+#[ApiResource]
+#[GetCollection(
+    parameters: [
+        'price' => new QueryParameter(
+            filter: new ComparisonFilter(new ExactFilter()),
+            property: 'price',
+        ),
+    ],
+)]
+class Product
+{
+    // ...
+}
+```
+
+The same modern filters are available for both ORM and ODM: `ExactFilter`, `PartialSearchFilter`,
+`ComparisonFilter`, `SortFilter`, and `IriFilter`.
+
+> [!NOTE] Legacy filters extending `AbstractFilter` still work with `QueryParameter` but may have
+> issues with `nameConverter` when properties use camelCase names. If you encounter silent filter
+> failures with camelCase properties (e.g., `createdAt`, `firstName`), upgrading to the modern
+> filter equivalents listed above is the recommended solution.
+
 ## Filtering on Nested Properties
 
 Parameter-based filters (`QueryParameter`) support nested/related properties via dot notation. The
@@ -1341,7 +2033,7 @@ Multiple parameters targeting the same relation path share the same JOIN (ORM) o
 ### Nested Properties with the Legacy ApiFilter Syntax (deprecated)
 
 > [!WARNING] The legacy method using the `ApiFilter` attribute is **deprecated** and scheduled for
-> **removal** in API Platform **5.0**. We strongly recommend migrating to the new `QueryParameter`
+> **removal** in API Platform **6.0**. We strongly recommend migrating to the new `QueryParameter`
 > syntax described above.
 
 For legacy code, the built-in filters that extend `AbstractFilter` support nested properties using
@@ -1407,7 +2099,7 @@ The above allows you to find offers by their respective product's color:
 ## Enabling a Filter for All Properties of a Resource
 
 > [!WARNING] The legacy method using the `ApiFilter` attribute is **deprecated** and scheduled for
-> **removal** in API Platform **5.0**. We strongly recommend migrating to the new `QueryParameter`
+> **removal** in API Platform **6.0**. We strongly recommend migrating to the new `QueryParameter`
 > syntax, which is detailed in the [Introduction](#introduction). You can use the `:property`
 > placeholder instead and it is recommended to use a filter for each type of data you are filtering.
 
@@ -1475,6 +2167,13 @@ It means that the filter will be **silently** ignored if the property:
 A filter that implements the `ApiPlatform\Doctrine\Common\Filter\PropertyAwareFilterInterface`
 interface can be decorated:
 
+> [!NOTE] Since API Platform 5.0, `PropertyAwareFilterInterface` declares both
+> `setProperties(array $properties): void` and `getProperties(): ?array` (the getter was previously
+> commented out on the interface and only enforced by convention). A class implementing the
+> interface directly must now implement both methods, or a fatal error is raised. `getProperties()`
+> returns the property map currently configured on the filter, or `null` when the filter is not
+> restricted to specific properties (it then applies to all of them).
+
 ```php
 namespace App\Doctrine\Filter;
 
@@ -1485,10 +2184,20 @@ use ApiPlatform\Metadata\Operation;
 use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-final class SearchTextAndDateFilter implements FilterInterface
+final class SearchTextAndDateFilter implements FilterInterface, PropertyAwareFilterInterface
 {
     public function __construct(#[Autowire('@api_platform.doctrine.orm.search_filter.instance')] readonly FilterInterface $searchFilter, #[Autowire('@api_platform.doctrine.orm.date_filter.instance')] readonly FilterInterface $dateFilter, protected ?array $properties = null, private array $dateFilterProperties = [], private array $searchFilterProperties = [])
     {
+    }
+
+    public function setProperties(array $properties): void
+    {
+        $this->properties = $properties;
+    }
+
+    public function getProperties(): ?array
+    {
+        return $this->properties;
     }
 
     // This function is only used to hook in documentation generators (supported by Swagger and Hydra)
@@ -1773,7 +2482,7 @@ use Doctrine\ORM\QueryBuilder;
 
 class MyCustomFilter implements FilterInterface
 {
-    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 5.0.
+    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 6.0.
 
     public function apply(QueryBuilder $queryBuilder, QueryNameGeneratorInterface $queryNameGenerator, string $resourceClass, ?Operation $operation = null, array $context = []): void
     {
@@ -1793,6 +2502,12 @@ class MyCustomFilter implements FilterInterface
     }
 }
 ```
+
+`BackwardCompatibleFilterDescriptionTrait` supplies a `getDescription()` method that returns an
+empty array, satisfying the legacy `FilterInterface::getDescription()` requirement without you
+having to implement it by hand. It lets a custom filter keep working with the deprecated filter
+chain while you migrate it to `#[QueryParameter]`, and it will be removed in API Platform 6.0
+together with `getDescription()` itself.
 
 #### Implementing a Custom ORM Filter
 
@@ -1820,7 +2535,7 @@ use Doctrine\ORM\QueryBuilder;
 
 class MonthFilter implements FilterInterface
 {
-    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 5.0.
+    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 6.0.
 
     public function apply(QueryBuilder $queryBuilder, QueryNameGeneratorInterface $queryNameGenerator, string $resourceClass, ?Operation $operation = null, array $context = []): void
     {
@@ -2064,7 +2779,7 @@ use Doctrine\ODM\MongoDB\Aggregation\Builder;
 
 class MonthFilter implements FilterInterface
 {
-    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 5.0.
+    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 6.0.
 
     public function apply(Builder $aggregationBuilder, string $resourceClass, ?Operation $operation = null, array &$context = []): void
     {
@@ -2106,7 +2821,7 @@ use Doctrine\ODM\MongoDB\Aggregation\Builder;
 
 class MonthFilter implements FilterInterface
 {
-    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 5.0.
+    use BackwardCompatibleFilterDescriptionTrait; // Here for backward compatibility, keep it until 6.0.
 
     public function apply(Builder $aggregationBuilder, string $resourceClass, ?Operation $operation = null, array &$context = []): void
     {
