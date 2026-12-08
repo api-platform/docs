@@ -272,6 +272,54 @@ final class Person
 }
 ```
 
+## Getting the Identifiers of an IRI
+
+When you have an IRI and only need the identifiers of the item it references, use the
+`ApiPlatform\Metadata\UriVariablesFromIriInterface` service. It matches the IRI against the router
+and returns the identifiers without calling the state provider, so the item is not loaded.
+
+```php
+<?php
+// api/src/Service/BookReferenceFactory.php with Symfony or app/Services/BookReferenceFactory.php with Laravel
+namespace App\Service;
+
+use ApiPlatform\Metadata\Exception\InvalidArgumentException;
+use ApiPlatform\Metadata\UriVariablesFromIriInterface;
+
+final class BookReferenceFactory
+{
+    public function __construct(private readonly UriVariablesFromIriInterface $uriVariablesFromIri)
+    {
+    }
+
+    public function getBookId(string $iri): ?int
+    {
+        try {
+            // "/books/1" gives ['id' => 1]
+            return $this->uriVariablesFromIri->getUriVariablesFromIri($iri)['id'];
+        } catch (InvalidArgumentException) {
+            // no route matches the IRI, or it references a collection
+            return null;
+        }
+    }
+}
+```
+
+The returned array is keyed by identifier name and the values are converted to the type of the
+identifier. A composite identifier is split into its parts: `/orders/first=1;second=2` gives
+`['first' => 1, 'second' => 2]`. Because of that split, the result of a composite identifier can not
+be passed back as the `uri_variables` context of `IriConverterInterface::getIriFromResource()`.
+
+Pass an operation as the third argument to make sure the IRI references the expected resource, an
+`InvalidArgumentException` is thrown when it does not:
+
+```php
+use ApiPlatform\Metadata\Get;
+use App\ApiResource\Book;
+
+$uriVariables = $this->uriVariablesFromIri->getUriVariablesFromIri($iri, [], new Get(class: Book::class));
+```
+
 ## Supported Identifiers
 
 API Platform supports the following identifier types:
