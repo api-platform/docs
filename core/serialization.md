@@ -900,6 +900,13 @@ return [
 The `genId` option of `#[ApiProperty]` takes precedence over the global default, so
 `#[ApiProperty(genId: true)]` keeps generating the Skolem IRI of a given property.
 
+Since API Platform 5.1, a property that targets a blank node resource (a resource without identifier
+and without item operation, including the classes declared as `input` or `output`) defaults to
+`genId: false` and `readableLink: true`: the related object is embedded without `@id` in every
+format. An explicit `genId: true` on the property restores the Skolem IRI. A blank node at the top
+level of a response keeps its `/.well-known/genid/...` `@id`. See
+[blank nodes are embedded](dto.md#blank-nodes-are-embedded).
+
 ## Property Normalization Context for Symfony
 
 If you want to change the (de)normalization context of a property, for instance if you want to
