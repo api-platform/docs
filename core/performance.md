@@ -617,6 +617,18 @@ when `jsonStream` is not enabled, API Platform falls back to the regular Seriali
 > **Note:** JsonStreamer only serializes **public properties**, and it relies on their type
 > declarations to build its encoders. Make sure every serialized property is public and typed;
 > values exposed only through getters or non-public properties will not be streamed.
+>
+> With `jsonStream: true`, reading and writing go through Symfony JsonStreamer instead of the
+> Serializer, so serializer metadata is not applied: serialization groups, `#[Ignore]`,
+> `#[SerializedName]`, the operation's `input` and `output` DTOs, and
+> `#[ApiProperty(security: ...)]` or `securityPostDenormalize`. Every public typed property of the
+> class is read from the request body and written to the response.
+>
+> Property security cannot work here: JsonStreamer compiles its encoders ahead of time from the
+> class's types, while property security is an expression evaluated at runtime on each object.
+> Instead, stream a [DTO](dto.md) that declares only the properties you want to expose or accept,
+> and map it to your entity in a state provider or processor. Operation-level `security` still
+> applies.
 
 ## HEAD Request Optimization
 
