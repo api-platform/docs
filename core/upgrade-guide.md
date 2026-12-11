@@ -2,8 +2,94 @@
 
 ## API Platform 5.0 to 5.1
 
-5.1 only adds deprecations, they keep working until they are removed in 6.0, and one opt-in
-experimental feature: the [JSON Schema generator](#json-schema-generator-experimental).
+5.1 deprecates some APIs, they keep working until they are removed in 6.0, adds one opt-in
+experimental feature, the [JSON Schema generator](#json-schema-generator-experimental), and changes
+how `input` and `output` classes are handled, see
+[breaking changes](#api-platform-51-breaking-changes).
+
+### API Platform 5.1 Breaking Changes
+
+The [input and output classes are resources](dto.md#why-input-and-output-classes-are-resources)
+since 5.1. This is the result of the
+[RFC "an operation's output is its own resource"](https://github.com/api-platform/core/issues/8849)
+and it changes the following behaviors.
+
+#### Blank Node Relations Are Embedded
+
+A resource without item operation and without identifier is a blank node. A relation to a blank node
+was serialized as a `/.well-known/genid/...` IRI that changes on every request, so its data never
+reached the client. It is now embedded, without id, in every format: no `@id` in JSON-LD and JSON,
+`_embedded` only in HAL, inlined under `attributes` in JSON:API. To opt out, set per property an
+explicit `genId: true`, `readableLink: false` (not honored by HAL) or `writableLink: false`.
+
+- A nested document is accepted by default when denormalizing a blank node relation. An IRI, or an
+  embedded object with an `@id`, gets the generic 400 error.
+- In JSON Schema and OpenAPI, the definitions under a blank node get a `_noid` suffix and are
+  referenced with `$ref` instead of `iri-reference`. JSON:API `included` does not list blank nodes
+  anymore.
+- A property typed as a subclass of a blank node resource, which is not a resource itself, is a
+  blank node too. It was a 500 error in HAL and JSON:API.
+- The JSON Schema generator (`JSON_SCHEMA_GENERATOR`) honors an operation-level `gen_id: false` on
+  nested definitions.
+
+#### Input and Output Classes Are Collected as Resources
+
+The classes declared as `input` or `output` are collected with the resource names. As a result:
+
+- the JSON-LD `@context` of an output is `/contexts/{ShortName}` instead of an inline context, and
+  `/docs.jsonld` lists the collected DTOs as `hydra:supportedClass`,
+- `isResourceClass()` and `getResourceClass()` are `true` for the collected classes,
+- the cache keys changed (`resource_name_collection_v2`, `resource_metadata_collection_v2_`, Laravel
+  included): clear your metadata cache when you upgrade,
+- an abstract class declared as `input` or `output` without a serializer `#[DiscriminatorMap]` is
+  deprecated, it is not collected and will throw in 6.0.
+
+Two classes sharing a short name are collected as `<ShortName>2` with a logged warning: set a
+distinct `name` on the declaration to choose it, as described in
+[naming collected classes](dto.md#if-two-output-classes-share-a-short-name).
+
+#### A View Has the Type of Its Resource
+
+An operation with an `output` and an `itemUriTemplate` or a `canonicalUriTemplate` resolving to an
+operation is a [view](dto.md#return-a-smaller-shape-of-a-resource): its output has the `@id` and the
+`@type` (`type` in JSON:API) of that resource.
+
+- A `canonicalUriTemplate` set on the resource does not cascade anymore onto an operation whose
+  output differs from the resource. Declare the template on the operation to make it a view.
+- An item template that does not resolve to an operation does not make the docs treat the output as
+  a view anymore.
+
+#### Mapped Writes Return the Output Class
+
+With the Object Mapper, a write operation maps the persisted entity to the `output` class and
+responds with it, instead of the resource class.
+
+- `Location` and `Content-Location` are the IRI of the resource the operation acted on. There is no
+  header anymore when nothing identifies the resource, it used to be the IRI of the collection.
+- On a mapped write that is not a view, `Location` is the IRI of the entity while the body is a
+  blank node output.
+- Declaring a second `#[ApiResource]` that shares the entity through `stateOptions` to change the
+  shape of a write response is no longer needed. It published one thing under two types. Use a
+  [view](dto.md#return-a-smaller-shape-of-a-resource) instead.
+
+#### Collected Outputs Are Normalized in a Single Pass
+
+A collected output is normalized by the item normalizer of the format in one pass, instead of going
+through the serializer a second time with a rewritten context. A normalizer that was selected
+through the second pass (`api_platform_output` context) is no longer reached for collected outputs:
+decorate the item normalizer of the format instead. The outputs that are not collected keep the
+previous path.
+
+The `ObjectNormalizer` extra constructor arguments of the HAL, JSON:API and GraphQL serializers, and
+the `GraphQl\Serializer\ObjectNormalizer::ITEM_*` constants are deprecated.
+
+#### Doctrine Eager Loading Follows the Serialized Shape
+
+For a resource mapped with the Object Mapper or read through `stateOptions`, the ORM eager loading
+joins the relations of the serialized shape, see
+[eager loading](dto.md#eager-loading-follows-the-serialized-shape). These resources get joins they
+did not get before, so `max_joins` may be reached sooner, and `fetch_partial` does not narrow the
+joined relations.
 
 ### API Platform 5.1 Deprecations
 

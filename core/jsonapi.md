@@ -308,3 +308,23 @@ With this option, a `Book` resource exposing a `type` property is serialized as:
 ```
 
 > [!WARNING] Enabling the option changes the names clients send and receive for these properties.
+
+## Blank Nodes
+
+A [blank node](serialization.md#blank-node-relations) is an object without identity, so it cannot
+become a resource identifier. A relation to it is inlined under `attributes`. It is not in
+`relationships` nor in `included`. The example is abbreviated:
+
+```json
+{
+    "data": {
+        "id": "/furniture_showrooms/1",
+        "type": "FurnitureShowroom",
+        "attributes": {
+            "_id": 1,
+            "chair": { "owner": "alice" },
+            "chairs": [{ "owner": "bob" }, { "owner": "carol" }]
+        }
+    }
+}
+```
