@@ -49,3 +49,20 @@ traverson
 The template comes from the `Get` operation of the resource that has the fewest URI variables, so a
 resource without such an operation has no `Item` link. Define the `uriTemplate` of this operation to
 customize it. See [operations](operations.md).
+
+## Blank Nodes
+
+A relation to a [blank node](serialization.md#blank-node-relations), an object without identity, is
+embedded. It is listed in `_embedded` and has no `_links` entry, and nothing is added to the
+`_links` of its owner.
+
+```json
+{
+    "_links": { "self": { "href": "/furniture_showrooms/1" } },
+    "id": 1,
+    "_embedded": {
+        "chair": { "owner": "alice" },
+        "chairs": [{ "owner": "bob" }, { "owner": "carol" }]
+    }
+}
+```

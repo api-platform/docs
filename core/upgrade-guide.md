@@ -9,8 +9,8 @@ how `input` and `output` classes are handled, see
 
 ### API Platform 5.1 Breaking Changes
 
-The [input and output classes are resources](dto.md#3-input-and-output-classes-are-resources) since
-5.1. This is the result of the
+The [input and output classes are resources](dto.md#why-input-and-output-classes-are-resources)
+since 5.1. This is the result of the
 [RFC "an operation's output is its own resource"](https://github.com/api-platform/core/issues/8849)
 and it changes the following behaviors.
 
@@ -46,12 +46,12 @@ The classes declared as `input` or `output` are collected with the resource name
 
 Two classes sharing a short name are collected as `<ShortName>2` with a logged warning: set a
 distinct `name` on the declaration to choose it, as described in
-[naming collected classes](dto.md#naming-collected-classes).
+[naming collected classes](dto.md#if-two-output-classes-share-a-short-name).
 
 #### A View Has the Type of Its Resource
 
 An operation with an `output` and an `itemUriTemplate` or a `canonicalUriTemplate` resolving to an
-operation is a [view](dto.md#4-views-another-shape-of-a-resource): its output has the `@id` and the
+operation is a [view](dto.md#return-a-smaller-shape-of-a-resource): its output has the `@id` and the
 `@type` (`type` in JSON:API) of that resource.
 
 - A `canonicalUriTemplate` set on the resource does not cascade anymore onto an operation whose
@@ -68,6 +68,9 @@ responds with it, instead of the resource class.
   header anymore when nothing identifies the resource, it used to be the IRI of the collection.
 - On a mapped write that is not a view, `Location` is the IRI of the entity while the body is a
   blank node output.
+- Declaring a second `#[ApiResource]` that shares the entity through `stateOptions` to change the
+  shape of a write response is no longer needed. It published one thing under two types. Use a
+  [view](dto.md#return-a-smaller-shape-of-a-resource) instead.
 
 #### Collected Outputs Are Normalized in a Single Pass
 

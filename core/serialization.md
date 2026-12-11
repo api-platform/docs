@@ -900,12 +900,58 @@ return [
 The `genId` option of `#[ApiProperty]` takes precedence over the global default, so
 `#[ApiProperty(genId: true)]` keeps generating the Skolem IRI of a given property.
 
-Since API Platform 5.1, a property that targets a blank node resource (a resource without identifier
-and without item operation, including the classes declared as `input` or `output`) defaults to
-`genId: false` and `readableLink: true`: the related object is embedded without `@id` in every
-format. An explicit `genId: true` on the property restores the Skolem IRI. A blank node at the top
-level of a response keeps its `/.well-known/genid/...` `@id`. See
-[blank nodes are embedded](dto.md#blank-nodes-are-embedded).
+Since API Platform 5.1, relations to blank nodes are embedded by default, see
+[blank node relations](#blank-node-relations).
+
+## Blank Node Relations
+
+A blank node is a resource without identifier and without item operation, which includes the classes
+declared as `input` or `output` ([see why](dto.md#why-input-and-output-classes-are-resources)). It
+has no IRI that a client can dereference, so a relation to a blank node is embedded in the
+representation of its owner and never linked. Since API Platform 5.1, the property metadata of such
+a relation defaults to:
+
+| Option         | Default | Effect                                                      |
+| -------------- | ------- | ----------------------------------------------------------- |
+| `readableLink` | `true`  | the related object is embedded when normalizing             |
+| `writableLink` | `true`  | a nested document is accepted when denormalizing            |
+| `genId`        | `false` | the embedded object has no `@id` (no Skolem IRI is created) |
+
+An explicit value on the property always wins:
+
+```php
+<?php
+// api/src/ApiResource/FurnitureShowroom.php
+namespace App\ApiResource;
+
+use ApiPlatform\Metadata\ApiProperty;
+
+class FurnitureShowroom
+{
+    // Keep a Skolem IRI as the `@id` of the embedded chair
+    #[ApiProperty(genId: true)]
+    public ?Chair $labelledChair = null;
+
+    // Opt out of embedding (HAL embeds blank nodes anyway)
+    #[ApiProperty(readableLink: false)]
+    public ?Chair $unlinkedChair = null;
+}
+```
+
+A blank node at the top level of a response keeps its `/.well-known/genid/...` `@id`, only the
+embedded ones have none. A property typed as a subclass of a blank node resource is a blank node
+too. A resource that has an identifier but no item operation (a `Table` served by an automatic
+`/tables/{id}` route that always answers a 404) is not a blank node: it keeps its IRI, also when it
+is embedded with `readableLink: true`.
+
+When denormalizing, a blank node relation is read from an embedded object by default in JSON-LD,
+JSON, and JSON:API (under `attributes`). Two payloads are rejected with a 400 error:
+
+- an IRI: `Invalid IRI "/.well-known/genid/abc".`
+- an embedded object that has an `@id`: `No resource associated to "/.well-known/genid/abc".`
+
+The representation of blank nodes is described for [HAL](hal.md#blank-nodes) and
+[JSON:API](jsonapi.md#blank-nodes), and their [JSON Schema](json-schema.md#blank-node-definitions).
 
 ## Property Normalization Context for Symfony
 

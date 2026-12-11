@@ -152,6 +152,13 @@ with a resource or a DTO class references its schema.
 A list shape such as `array{int, string}` is serialized as a JSON array, so it keeps being
 documented as an array.
 
+## Blank Node Definitions
+
+A property that targets a [blank node](serialization.md#blank-node-relations) is described by a
+nested object, not by an `iri-reference` string. The definition of the nested object has a `_noid`
+suffix (for instance `Chair.jsonld_noid`) and is referenced with `$ref`. This applies to the JSON
+Schema and to the OpenAPI documentation.
+
 ## Using the Symfony JsonSchema Component (Experimental)
 
 Since API Platform 5.1, the Symfony integration can build schemas with the

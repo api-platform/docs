@@ -160,3 +160,15 @@ class AppServiceProvider extends ServiceProvider
     }
 }
 ```
+
+## Customizing View Resolution
+
+An operation that declares an `output` together with an `itemUriTemplate` or a
+`canonicalUriTemplate` is a [view](dto.md#return-a-smaller-shape-of-a-resource). The resolution is
+built once from the resource metadata and used for both the documentation and the serialization.
+
+`ApiPlatform\Metadata\Resource\ViewResolverInterface` tells whether an operation is a view
+(`getViewOf()`), which item template it uses (`getItemUriTemplate()`), and which views a resource
+has (`getViews()`). `ApiPlatform\Metadata\Resource\Factory\ViewResolverFactoryInterface` creates it.
+Both interfaces are public, the implementations are internal and cached: decorate the factory to
+change the resolution.
