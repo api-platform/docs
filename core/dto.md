@@ -162,6 +162,82 @@ The Doctrine `stateOptions` also support a `repositoryMethod` parameter to start
 from a custom repository method. See
 [Customizing the Doctrine Query via `repositoryMethod`](state-providers.md#customizing-the-doctrine-query-via-repositorymethod-symfony-only).
 
+### Map Value Objects With a Transformer Service
+
+A static method is enough for simple conversions. When the mapping needs dependencies, or when your
+entity uses value objects, write a transformer service instead. A class implementing
+`TransformCallableInterface` is registered as a service and can be referenced by its class name in
+`#[Map(transform: ...)]`.
+
+For instance, a `Money` value object embedded in the entity can be exposed as a single string in the
+API:
+
+```php
+// src/Entity/Money.php
+namespace App\Entity;
+
+use Doctrine\ORM\Mapping as ORM;
+
+#[ORM\Embeddable]
+final class Money
+{
+    public function __construct(
+        #[ORM\Column]
+        public readonly int $amount,
+        #[ORM\Column(length: 3)]
+        public readonly string $currency,
+    ) {
+    }
+}
+```
+
+```php
+// src/Entity/Book.php
+#[ORM\Embedded]
+public Money $price;
+```
+
+```php
+// src/Api/Transformer/MoneyTransformer.php
+namespace App\Api\Transformer;
+
+use App\Entity\Money;
+use Symfony\Component\ObjectMapper\TransformCallableInterface;
+
+final class MoneyTransformer implements TransformCallableInterface
+{
+    public function __invoke(mixed $value, object $source, ?object $target): mixed
+    {
+        // Entity (Money) -> DTO (string), e.g. "12.50 EUR"
+        if ($value instanceof Money) {
+            return \sprintf('%.2f %s', $value->amount / 100, $value->currency);
+        }
+
+        // DTO (string) -> Entity (Money)
+        [$amount, $currency] = explode(' ', $value);
+
+        return new Money((int) round((float) $amount * 100), $currency);
+    }
+}
+```
+
+```php
+// src/Api/Resource/Book.php
+use App\Api\Transformer\MoneyTransformer;
+
+#[Map(transform: MoneyTransformer::class)]
+public string $price;
+```
+
+The same transformer is used in both directions: when reading, the provider maps the entity to the
+DTO, when writing, the processor maps the DTO back to the entity.
+
+The Object Mapper offers more tools for complex mappings: conditional mapping with `#[Map(if: ...)]`
+(to map a property in one direction only for example), mapping nested collections with the
+`MapCollection` transformer, or mapping a class to several targets. See the
+[Symfony Object Mapper documentation](https://symfony.com/doc/current/object_mapper.html) for the
+full reference.
+
 ### Eager Loading Follows the Serialized Shape
 
 When a resource is read through `stateOptions` or built by the Object Mapper, the Doctrine ORM eager
