@@ -548,9 +548,22 @@ nodes are denormalized, read [blank node relations](serialization.md#blank-node-
 
 A blank node works for an embedded value without its own identity. If a nested DTO has a stable
 identifier and participates in a relationship that needs an IRI, declare an internal item operation
-on the nested class. For example, add `#[NotExposed(uriTemplate: '/chairs/{id}')]` to the `Chair`
-class and import `ApiPlatform\Metadata\NotExposed`. The DTO must have an identifier matching the URI
-variable.
+on the nested class. The DTO must have an identifier matching the URI variable:
+
+```php
+<?php
+
+namespace App\Dto;
+
+use ApiPlatform\Metadata\NotExposed;
+
+#[NotExposed(uriTemplate: '/desks/{id}')]
+final class Desk
+{
+    public int $id;
+    public string $location;
+}
+```
 
 API Platform registers the nested class as a resource and can use the internal route to generate its
 IRI. A direct request to that route returns `404`; it is not a public item operation. See
