@@ -544,6 +544,19 @@ plain `json` format embeds the object too. See how [HAL](hal.md#blank-nodes) and
 [JSON:API](jsonapi.md#blank-nodes) show it. To keep a Skolem IRI on a property, or to see how blank
 nodes are denormalized, read [blank node relations](serialization.md#blank-node-relations).
 
+### Give a Nested DTO an IRI Without a Public Item Endpoint
+
+A blank node works for an embedded value without its own identity. If a nested DTO has a stable
+identifier and participates in a relationship that needs an IRI, declare an internal item operation
+on the nested class. For example, add `#[NotExposed(uriTemplate: '/chairs/{id}')]` to the `Chair`
+class and import `ApiPlatform\Metadata\NotExposed`. The DTO must have an identifier matching the URI
+variable.
+
+API Platform registers the nested class as a resource and can use the internal route to generate its
+IRI. A direct request to that route returns `404`; it is not a public item operation. See
+[resources without a standalone item endpoint](jsonapi.md#resources-without-a-standalone-item-endpoint)
+for a complete example.
+
 ## If Two Output Classes Share a Short Name
 
 `App\Dto\Out\Book` and `App\Dto\Admin\Book` both have the short name `Book`. As

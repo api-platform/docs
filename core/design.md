@@ -13,6 +13,11 @@ data structure with no or minimal behaviors) and will be automatically converted
 [Hydra](extending-jsonld-context.md), [OpenAPI](openapi.md) and [GraphQL](graphql.md) documentations
 or schemas by API Platform (there is a 1-1 mapping between this class and those docs).
 
+A nested DTO does not need a public endpoint of its own. Use an embedded value when it has no
+identity, or see
+[how to give a nested DTO an IRI without a public item endpoint](dto.md#give-a-nested-dto-an-iri-without-a-public-item-endpoint)
+when a relationship needs to reference it.
+
 Then, it's up to the developer to feed API Platform with an hydrated instance of this API resource
 object by implementing the [`ProviderInterface`](state-providers.md). Basically, the state provider
 will query the persistence system (RDBMS, document or graph DB, external API...), and must hydrate
