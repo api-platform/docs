@@ -17,7 +17,7 @@ For example:
 - versions 4.2 has been released on 18 September 2025;
 - versions 4.3 has been released on 13 March 2026;
 - versions 4.4 and 5.0 have been released on 17 September 2026;
-- version 5.1 has been released on 17 December 2026;
+- version 5.1 has been released on 19 December 2026;
 
 ## Maintenance
 
