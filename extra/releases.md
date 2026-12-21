@@ -28,8 +28,10 @@ For example:
   this version, regular bugfixes are **not** backported in it
 - **development** (**main** branch): new features target this branch
 
-Older versions (1.x, 2.x, 3.x, 4.x) **are not maintained**. If you still use them, you
-must upgrade as soon as possible.
+The **4.4** branch, the last 4.x version, also gets [security fixes](security.md).
+
+Older versions (1.x, 2.x, 3.x, 4.0 to 4.3) **are not maintained**. If you still use them, you must
+upgrade as soon as possible.
 
 The **old-stable** branch is merged in the **stable** branch on a regular basis to propagate
 [security fixes](security.md). The **stable** branch is merged in the **development** branch on a
