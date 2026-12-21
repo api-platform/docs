@@ -573,6 +573,25 @@ api_platform:
         force_eager: false
 ```
 
+#### Honor Fetch Eager
+
+When `force_eager` is `false`, a relation is joined only if its Doctrine fetch mode is `EAGER`, and
+`#[ApiProperty(fetchEager: true)]` is ignored. Enable `honor_fetch_eager` to join to-one relations
+flagged with `fetchEager: true` in that case:
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    eager_loading:
+        force_eager: false
+        honor_fetch_eager: true
+```
+
+It is disabled by default and only applies to to-one relations: `fetchEager: true` on a to-many
+relation is still ignored. While it is disabled, API Platform triggers a deprecation for each
+ignored `fetchEager: true` to-one relation. The option will be enabled by default in API Platform
+6.0.
+
 #### Override at Resource and Operation Level
 
 When eager loading is enabled, whatever the status of the `force_eager` parameter, you can easily
@@ -651,6 +670,70 @@ class Group
 
 Be careful, the operation level has a higher priority than the resource level but both are higher
 priority than the global configuration.
+
+#### Batch Fetch Mode
+
+Joining a to-many relation multiplies the rows of the root query. With
+`#[ApiProperty(fetchMode: 'batch')]`, the relation is not joined: the Doctrine ORM providers load it
+after the root query, with one query per relation and per level instead of one query per object.
+`batch` is the only accepted value, any other one throws an `InvalidArgumentException`.
+
+```php
+// api/src/Entity/Owner.php
+use ApiPlatform\Metadata\ApiProperty;
+use ApiPlatform\Metadata\ApiResource;
+use Doctrine\Common\Collections\Collection;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Serializer\Attribute\Groups;
+
+#[ApiResource(normalizationContext: ['groups' => ['owner:read']])]
+#[ORM\Entity]
+class Owner
+{
+    // ...
+
+    /** @var Collection<int, Item> */
+    #[ORM\OneToMany(targetEntity: Item::class, mappedBy: 'owner', fetch: 'LAZY')]
+    #[ApiProperty(fetchMode: 'batch')]
+    #[Groups(['owner:read'])]
+    public Collection $items;
+
+    #[ORM\ManyToOne(targetEntity: Manager::class, fetch: 'LAZY')]
+    #[ApiProperty(fetchMode: 'batch', readableLink: true)]
+    #[Groups(['owner:read'])]
+    public ?Manager $manager = null;
+}
+```
+
+The `fetchMode` option is also available in the XML and YAML property metadata.
+
+The behavior is the following:
+
+- The relation is not joined in the root query, so filters on the relation do not truncate the
+  loaded collections.
+- To-many relations are loaded with one query per relation and level. The owners are split in chunks
+  of the Doctrine ORM `eagerFetchBatchSize` setting.
+- Embedded to-one relations (`readableLink` not set to `false`) are loaded with one query per root
+  class and level.
+- Relations that are only exposed as an IRI (`readableLink: false`) are not walked further: an IRI
+  to-one relation stays an uninitialized proxy, as the IRI only needs the identifier.
+- Batch relations do not count toward [`max_joins`](#max-joins), except the to-one relations
+  described in the next paragraph.
+- The loading follows relations up to 5 levels deep.
+
+Doctrine cannot proxy a to-one relation that targets the root entity of an inheritance hierarchy
+such as `JOINED`, and loads each target one by one on hydration. API Platform fetch joins these
+relations instead, in the root query for batch to-one relations and in the collection query for the
+to-one relations of the elements (up to 2 levels and 55 tables, to stay under the MySQL limit of
+61).
+
+The limits are:
+
+- It requires Doctrine ORM, it has no effect with Doctrine MongoDB ODM.
+- Only the Doctrine ORM item and collection providers load batch relations. Delete operations and
+  operations with `serialize: false` are skipped.
+- A to-many relation of an entity with a composite identifier is not batch loaded.
+- The property must be readable.
 
 #### Disable Eager Loading
 
