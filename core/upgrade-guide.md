@@ -2,9 +2,9 @@
 
 ## API Platform 5.0 to 5.1
 
-5.1 deprecates some APIs, they keep working until they are removed in 6.0, adds one opt-in
-experimental feature, the [JSON Schema generator](#json-schema-generator-experimental), and changes
-how `input` and `output` classes are handled, see
+5.1 deprecates some APIs, they keep working until they are removed in 6.0, adds opt-in experimental
+features such as the [JSON Schema generator](#json-schema-generator-experimental) and named
+resources, and changes how `input` and `output` classes are handled, see
 [breaking changes](#api-platform-51-breaking-changes).
 
 ### API Platform 5.1 Breaking Changes
@@ -91,6 +91,91 @@ joins the relations of the serialized shape, see
 did not get before, so `max_joins` may be reached sooner, and `fetch_partial` does not narrow the
 joined relations.
 
+#### JSON:API Error Objects Have No `type` Member
+
+JSON:API error objects no longer have a top-level `type` member, it is not part of the
+specification. The value moved to `links.type`: read `links.type` instead of `type`. The `id` member
+is unchanged.
+
+```diff
+ {
+     "errors": [
+         {
+-            "type": "/errors/422",
++            "links": {"type": "/errors/422"},
+             "status": "422"
+         }
+     ]
+ }
+```
+
+#### JSON:API Conflicts Return 409
+
+A `PATCH` or `PUT` request whose `data.id` does not match the identifier of the endpoint now returns
+a `409 Conflict`. Previously the request was applied to the resource of the endpoint and `data.id`
+was ignored. With the `jsonapi.strict_resource_type` option enabled, a `data.type` that does not
+match the endpoint also returns a `409` on `PATCH` and `PUT`. The opt-in
+`jsonapi.strict_member_names` option exposes the `id` and `type` properties as `resourceId` and
+`resourceType` attributes. See [JSON:API](jsonapi.md#resource-identifier-conflicts).
+
+#### `ForeignKeyConstraintViolationException` Maps to 409 by Default
+
+`Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException` is added to the Symfony bundle's
+default `exception_to_status` map, resolving to `409 Conflict`. Deleting a row that other rows still
+reference, or writing a reference to a row that does not exist, previously fell through to `500`.
+
+To restore the previous status, map the exception to `500`. The `exception_to_status` configuration
+is not merged with the defaults, so keep the default lines:
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    exception_to_status:
+        Symfony\Component\Serializer\Exception\ExceptionInterface: 400
+        ApiPlatform\Metadata\Exception\InvalidArgumentException: 400
+        Doctrine\ORM\OptimisticLockException: 409
+        Doctrine\DBAL\Exception\UniqueConstraintViolationException: 422
+        Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException: 500
+```
+
+See [Exception to status](errors.md#exception-to-status).
+
+#### `DateFilter` Values Are Validated
+
+When parameter validation is enabled, the `DateFilter` of Doctrine ORM, Doctrine ODM and Laravel
+returns a `422 Unprocessable Entity` for an unknown operator, a missing operator, an array value, or
+a `null` or empty value. For example, `?createdAt=null` and `?createdAt=` returned the whole
+collection before.
+
+The filter schema is now a closed object whose properties are `after`, `before`, `strictly_after`
+and `strictly_before`. The OpenAPI parameters of each operator, such as `createdAt[after]`, are
+scalars.
+
+#### GraphQL Scalar Lists Are Typed
+
+GraphQL properties typed as a list of `bool`, `int`, `float` or `string` are now exposed as
+`[Boolean]`, `[Int]`, `[Float]` and `[String]` instead of the `Iterable` scalar. Dictionaries and
+lists of other types still use `Iterable`. Update the schemas and the clients that query these
+fields.
+
+#### JSON Schema Describes PHPDoc Array Shapes
+
+A property typed with a PHPDoc `array{...}` shape, such as `array{name: string, age?: int}`, is
+documented as an object with `properties` and `required`, instead of a generic object or array. The
+generated schemas change for these properties.
+
+#### ReDoc 3
+
+The ReDoc page uses Redoc 3, which ships its script as an ES module without the `Redoc` global:
+
+- Laravel applications must republish the assets, otherwise the page is blank:
+  `php artisan vendor:publish --tag=api-platform-assets --force`.
+- Assets served from another origin need CORS headers, as the browser fetches module scripts in CORS
+  mode.
+- A copied template or a custom script that uses the `Redoc` global must be updated: the template
+  loads `redoc.standalone.js` with `<script type="module" id="redoc-standalone">`, and
+  `init-redoc-ui.js` imports `init` from that script's URL.
+
 ### API Platform 5.1 Deprecations
 
 #### Immutable Parameters
@@ -123,6 +208,21 @@ stay valid.
 +$parameters = $parameters->with('key', $parameter);
  $operation = $operation->withParameters($parameters);
 ```
+
+#### The `compositeIdentifier` Argument of `ApiResource`
+
+The `compositeIdentifier` argument of `ApiResource` has no effect and is deprecated. Set
+`compositeIdentifier` on a `Link` instead.
+
+```diff
+-#[ApiResource(compositeIdentifier: false)]
++#[ApiResource(uriVariables: ['id' => new Link(compositeIdentifier: false)])]
+```
+
+#### The `queryParameterValidate` Option
+
+The `queryParameterValidate` operation option of the YAML resource configuration has no effect and
+is deprecated. Use `queryParameterValidationEnabled` instead.
 
 ### JSON Schema Generator (Experimental)
 
