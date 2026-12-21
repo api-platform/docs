@@ -58,6 +58,7 @@ chapters:
       - dto
       - openapi
       - json-schema
+      - named-resources
       - mcp
       - ai-agents
       - mercure

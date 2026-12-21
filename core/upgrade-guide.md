@@ -3,8 +3,8 @@
 ## API Platform 5.0 to 5.1
 
 5.1 deprecates some APIs, they keep working until they are removed in 6.0, adds opt-in experimental
-features such as the [JSON Schema generator](#json-schema-generator-experimental) and named
-resources, and changes how `input` and `output` classes are handled, see
+features such as the [JSON Schema generator](#json-schema-generator-experimental) and
+[named resources](named-resources.md), and changes how `input` and `output` classes are handled, see
 [breaking changes](#api-platform-51-breaking-changes).
 
 ### API Platform 5.1 Breaking Changes
