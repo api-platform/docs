@@ -118,6 +118,27 @@ match the endpoint also returns a `409` on `PATCH` and `PUT`. The opt-in
 `jsonapi.strict_member_names` option exposes the `id` and `type` properties as `resourceId` and
 `resourceType` attributes. See [JSON:API](jsonapi.md#resource-identifier-conflicts).
 
+#### Laravel JSON:API Writes Follow `use_iri_as_id`
+
+On Laravel, the JSON:API denormalizer ignored `jsonapi.use_iri_as_id` and always expected IRIs in
+`data.id` and in relationship ids on writes, while reads returned plain identifiers. Writes now
+follow the setting. With the default `use_iri_as_id: false`, a request that sends
+`"id": "/api/authors/1"` as a relationship id returns a `400`: send `"id": "1"` instead.
+
+To keep accepting IRIs while clients migrate, enable `jsonapi.write_id_as_iris` (Symfony and
+Laravel, `false` by default). Plain identifiers are accepted as well, and the output is unchanged.
+See [JSON:API](jsonapi.md#writing-iris-as-identifiers).
+
+```php
+// config/api-platform.php
+return [
+    'jsonapi' => [
+        'use_iri_as_id' => false,
+        'write_id_as_iris' => true,
+    ],
+];
+```
+
 #### `ForeignKeyConstraintViolationException` Maps to 409 by Default
 
 `Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException` is added to the Symfony bundle's

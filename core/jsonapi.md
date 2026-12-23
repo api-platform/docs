@@ -54,6 +54,38 @@ Relationships reference related resources by entity identifier and `type`.
 Resources with composite identifiers use a semicolon-separated string as the `id` value (e.g.,
 `"field1=val1;field2=val2"`).
 
+### Writing IRIs as Identifiers
+
+With `use_iri_as_id` set to `false`, a client must send plain identifiers as `data.id` and as
+relationship ids on `POST`, `PUT` and `PATCH` requests. An IRI such as `"/authors/1"` is rejected
+with a `400` response. Since 5.1, the `write_id_as_iris` option accepts IRIs too, and plain
+identifiers keep working. It is meant to ease the migration of clients that still send IRIs.
+
+**Symfony**:
+
+```yaml
+# config/packages/api_platform.yaml
+api_platform:
+    jsonapi:
+        use_iri_as_id: false
+        write_id_as_iris: true # default: false
+```
+
+**Laravel**:
+
+```php
+// config/api-platform.php
+return [
+    'jsonapi' => [
+        'use_iri_as_id' => false,
+        'write_id_as_iris' => true, // default: false
+    ],
+];
+```
+
+A string starting with `/` is read as an IRI. The option only changes how requests are read: the
+serialized `id` stays the plain identifier, and it has no effect when `use_iri_as_id` is `true`.
+
 ### Resources Without a Standalone Item Endpoint
 
 API Platform must resolve the IRI for any resource that appears in a relationship. If a resource has
