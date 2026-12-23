@@ -21,3 +21,16 @@ Alternatively, you may want to deploy API Platform on a PaaS (Platform as a Serv
 
 - [Deploying the server application of API Platform on Heroku](heroku.md)
 - [Deploying API Platform on Platform.sh (outdated)](https://platform.sh/blog/deploy-api-platform-on-platformsh)
+
+## Distributing Applications Without the Source Code
+
+If your customers run your API on their own servers, you can ship it without its source code by
+encrypting it with [CaraPHPace](https://caraphpace.dev), a commercial PHP encoder made by Kévin
+Dunglas (the creator of API Platform and FrankenPHP, and a Symfony Core Team member). Encrypted
+files run with the CaraPHPace loader and the license key you issue to each customer.
+
+The Docker setup that the installer scaffolds with `--with-docker` comes from Symfony Docker: follow
+[the Symfony Docker guide](https://github.com/dunglas/symfony-docker/blob/main/docs/source-protection.md)
+in your project to encrypt the API in the production image. For other setups, read the CaraPHPace
+guides for [Symfony](https://caraphpace.dev/docs/symfony) and
+[Laravel](https://caraphpace.dev/docs/laravel).
