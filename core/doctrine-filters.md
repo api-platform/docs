@@ -1491,6 +1491,27 @@ Clients can then sort with:
 - `GET /books?orderDate=desc` — sort by creation date descending
 - `GET /books?order=asc&orderDate=desc` — combine both
 
+### Request Order
+
+When several `SortFilter` parameters are sent, they apply in the order they appear in the request:
+`?order[size]=asc&order[name]=desc` sorts by `size` then `name`, `?order[name]=desc&order[size]=asc`
+by `name` then `size`. Other parameters keep their priority order.
+
+This is controlled by the `requestOrder` option of `Parameter` (`QueryParameter`, `HeaderParameter`,
+`Link`). It defaults to `true` for any filter implementing
+`ApiPlatform\Metadata\SortFilterInterface` (Doctrine ORM/ODM `SortFilter`, Elasticsearch
+`OrderFilter`) and to `null` (disabled) otherwise. Parameters with `requestOrder: true` are ordered
+relative to each other only. It applies to query parameters of HTTP requests (and HTTP `QUERY`
+bodies), not to GraphQL.
+
+```php
+// Keep the declaration (priority) order
+new QueryParameter(filter: new SortFilter(), requestOrder: false);
+
+// Opt a custom filter in
+new QueryParameter(filter: MyFilter::class, requestOrder: true);
+```
+
 ### Handling Null Values
 
 When a sorted property can be `null`, use the `nullsComparison` constructor argument to specify how
