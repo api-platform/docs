@@ -336,6 +336,10 @@ bin/console api:upgrade-filter
 See the [filter migration guide](doctrine-filters.md#migrating-from-apifilter-to-queryparameter) for
 the full table and before/after examples.
 
+For `NumericFilter` and `BooleanFilter`, the codemod also emits a `schema` so invalid values return
+a 422. An empty value (`?quantity=`), ignored by the legacy filters, is now a 422 too. See
+[the codemod output](doctrine-filters.md#codemod-output-for-numericfilter-and-booleanfilter).
+
 > [!TIP] When instantiating a filter inside a `QueryParameter`, always use named arguments
 > (`new DateFilter(nullManagement: ...)` rather than positional). Filter constructors are refined
 > across versions; named arguments keep your declarations forward-compatible.

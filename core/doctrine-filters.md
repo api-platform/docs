@@ -1655,6 +1655,31 @@ for both Doctrine ORM (`ApiPlatform\Doctrine\Orm\Filter\*`) and MongoDB ODM
 | `RangeFilter`                             | [`ComparisonFilter(new ExactFilter())`](#comparison-filter) (same URL syntax, including `[between]`)          |
 | `ExistsFilter`                            | Kept — declare it through a `QueryParameter`, same class (drop-in)                                            |
 
+### Codemod output for `NumericFilter` and `BooleanFilter`
+
+`bin/console api:upgrade-filter` emits a `schema` next to `nativeType` and `castToNativeType: true`
+for `NumericFilter` (`integer`, or `number` for a float property) and `BooleanFilter` (`boolean`):
+
+```php
+use Symfony\Component\TypeInfo\Type\BuiltinType;
+use Symfony\Component\TypeInfo\TypeIdentifier;
+
+new QueryParameter(
+    filter: new ExactFilter(),
+    property: 'quantity',
+    nativeType: new BuiltinType(TypeIdentifier::INT),
+    castToNativeType: true,
+    schema: ['oneOf' => [['type' => 'integer'], ['type' => 'array', 'items' => ['type' => 'integer']]]],
+);
+```
+
+An invalid value gets a 422 instead of reaching the database, and lists
+(`?quantity[]=1&quantity[]=2`) keep working. An empty value (`?quantity=`) is now a 422; the legacy
+filters ignored it.
+
+`nativeType` and `castToNativeType` alone only cast the value, they do not validate it. Declare a
+`schema` type to get validation; a scalar `['type' => 'integer']` rejects lists.
+
 There are two kinds of migration:
 
 - **Replaced filters** (`SearchFilter`, `BooleanFilter`, `NumericFilter`, `BackedEnumFilter`,
