@@ -209,20 +209,21 @@ Object's `query` field. Its request body lists `application/json` and
 For an `input` criteria class, the request body references that class's input schema. Path and
 header parameters remain OpenAPI parameters.
 
-> [!NOTE] The `PATCH` method must be enabled explicitly in the configuration, refer to the
-> [Content Negotiation](content-negotiation.md) section for more information.
+## Replacing or Partially Updating a Resource
 
----
+Use `PUT` to replace a resource. The default deserializer creates a new instance, so omitting a
+writable property can reset it to its default value. For example, if a book has a `subtitle` that
+defaults to `null`, a `PUT` request containing only the required `title` clears the previous
+subtitle.
+
+Use `PATCH` to change only the supplied properties. A JSON Merge Patch containing only `title`
+preserves the subtitle. To clear it, send `{"subtitle": null}` if the property is nullable.
+
+See [Content Negotiation](content-negotiation.md) for how to configure the accepted patch formats.
 
 > [!NOTE] With JSON Merge Patch, the
 > [null values will be skipped](https://symfony.com/doc/current/components/serializer.html#skipping-null-values)
 > in the response.
-
----
-
-> [!NOTE] Current `PUT` implementation behaves more or less like the `PATCH` method. Existing
-> properties not included in the payload are **not** removed, their current values are preserved. To
-> remove an existing property, its value must be explicitly set to `null`.
 
 ## Upsert: Creating a Resource With PUT
 
