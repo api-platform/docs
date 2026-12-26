@@ -1267,6 +1267,7 @@ Here is an example:
 // api/src/Serializer/BookAttributeNormalizer.php
 namespace App\Serializer;
 
+use App\ApiResource\Book;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerAwareInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerAwareTrait;
@@ -1285,7 +1286,7 @@ class BookAttributeNormalizer implements NormalizerInterface, NormalizerAwareInt
         $this->tokenStorage = $tokenStorage;
     }
 
-    public function normalize($object, $format = null, array $context = [])
+    public function normalize(mixed $object, ?string $format = null, array $context = []): array|string|int|float|bool|\ArrayObject|null
     {
         if ($this->userHasPermissionsForBook($object)) {
             $context['groups'][] = 'can_retrieve_book';
@@ -1296,7 +1297,7 @@ class BookAttributeNormalizer implements NormalizerInterface, NormalizerAwareInt
         return $this->normalizer->normalize($object, $format, $context);
     }
 
-    public function supportsNormalization($data, $format = null, array $context = [])
+    public function supportsNormalization(mixed $data, ?string $format = null, array $context = []): bool
     {
         // Make sure we're not called twice
         if (isset($context[self::ALREADY_CALLED])) {
@@ -1316,11 +1317,15 @@ class BookAttributeNormalizer implements NormalizerInterface, NormalizerAwareInt
     public function getSupportedTypes(?string $format): array
     {
         return [
-            Book::class => true
+            Book::class => false,
         ];
     }
 }
 ```
+
+The `false` value for `Book::class` tells Symfony to call `supportsNormalization()` each time. If
+Symfony cached the first positive result, it could select this normalizer again when it delegates to
+the serializer, bypassing the `ALREADY_CALLED` check.
 
 This will add the serialization group `can_retrieve_book` only if the currently logged-in user has
 access to the given book instance.
