@@ -198,6 +198,12 @@ The resources are resolved by the `api_platform.state.resource_object_resolver` 
 target resource depends on the data, decorate it as described in
 [Resources Backed by Another Object](performance.md#resources-backed-by-another-object).
 
+Since API Platform 5.2, not setting `resolve_resource_objects` is deprecated. The updates are the
+same as with `false`, but a deprecation is triggered when resolving the persisted object would
+change them. Set the option to `true` to publish the resolved resources, or to `false` to keep the
+current behavior: both remove the deprecation. The option will default to `true` in API Platform
+6.0.
+
 ## Dispatching Restrictive Updates (Security Mode)
 
 Use `iri` (iriConverter) and `escape` (rawurlencode) functions to add an alternative topic, in order
