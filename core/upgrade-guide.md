@@ -224,6 +224,26 @@ The `compositeIdentifier` argument of `ApiResource` has no effect and is depreca
 The `queryParameterValidate` operation option of the YAML resource configuration has no effect and
 is deprecated. Use `queryParameterValidationEnabled` instead.
 
+#### The `api_merge_patch_maps` Option
+
+Not setting the `api_merge_patch_maps` denormalization context option is deprecated. When it is not
+set, an `application/merge-patch+json` request still replaces a string-keyed map (e.g.
+`array<string, mixed>`), but a deprecation is triggered if merging the map would give a different
+result. The option will default to `true` in 6.0.
+
+Set it to `true` to [merge the map](serialization.md#merging-maps-on-patch), or to `false` to keep
+replacing it, on the operation or for all operations:
+
+```yaml
+# api/config/packages/api_platform.yaml
+api_platform:
+    defaults:
+        denormalization_context:
+            api_merge_patch_maps: true
+```
+
+With Laravel, set `denormalization_context` in the `defaults` of `config/api-platform.php`.
+
 ### JSON Schema Generator (Experimental)
 
 > [!WARNING] This feature is experimental and opt-in. It can change in a minor release. It is

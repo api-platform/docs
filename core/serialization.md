@@ -577,10 +577,14 @@ Content-Type: application/merge-patch+json
 
 results in `{"a": 1, "c": {"e": 2, "d": 1}}`.
 
-The option is off by default because it changes the behavior of existing clients. It applies to
-every `PATCH` operation that sets it, whatever the format. It is planned to become the default in
-API Platform 6.0 ([api-platform/core#8931](https://github.com/api-platform/core/issues/8931)). Set
-it to `false` explicitly to keep the current behavior.
+The option only applies to `application/merge-patch+json` requests. With any other format, such as
+JSON:API, a `PATCH` always replaces the map.
+
+> [!WARNING] Not setting the option is deprecated since API Platform 5.1. The map is still replaced,
+> but a deprecation is triggered when merging it would give a different result. Set the option to
+> `true` to merge the map, or to `false` to keep replacing it. It will default to `true` in API
+> Platform 6.0. See the [upgrade guide](upgrade-guide.md#the-api_merge_patch_maps-option) to set it
+> for all operations.
 
 ### Force IRI with relations of the same type (parent/childs relations)
 
